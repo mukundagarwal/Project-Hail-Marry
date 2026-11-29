@@ -5,6 +5,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
+# One-time local setup (see "Local environment" below).
+# On Windows the project lives inside OneDrive, so keep the venv outside it:
+python -m venv ~/.venvs/project-diary
+~/.venvs/project-diary/Scripts/python -m pip install -r requirements.txt -r requirements-dev.txt
+
+# Thereafter, run tests with that interpreter:
+~/.venvs/project-diary/Scripts/python -m pytest -q
+
 # Run the app
 streamlit run app.py
 
@@ -43,3 +51,19 @@ This is a Streamlit multi-page app for S P Spices — a spice trading business t
 - Discount and interest are mutually exclusive: any `discount_pct > 0` zeroes interest.
 - Vendor bill entries must have negative `amount`; payment entries must have positive `amount` (enforced by DB triggers).
 - Passbook allocation never sets `payment_status = 'Paid'` — that is reserved for the "Calculate Bill" settlement step.
+
+## Local environment
+
+Test and runtime dependencies are split: `requirements.txt` (production, what Streamlit
+Community Cloud installs) and `requirements-dev.txt` (`pytest`).
+
+**Windows note:** Smart App Control is enforced on the primary dev machine and blocks the
+compiled extensions of some scientific-Python wheels at import time
+(`ImportError: DLL load failed ... An Application Control policy has blocked this file`).
+Installing into a dedicated venv resolves it; `pandas 2.3.3` wheels load, while `pandas 3.1.1`
+wheels were blocked. Do not install app dependencies into the user site-packages directory —
+run everything from the venv.
+
+CI (`.github/workflows/tests.yml`) runs `pytest` on Ubuntu against Python 3.11 and 3.12 for
+every push and pull request to `main`, so the suite is verified independently of any one
+workstation's policy state.
