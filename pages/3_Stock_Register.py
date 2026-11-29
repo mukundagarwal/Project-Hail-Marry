@@ -13,7 +13,7 @@ from utils.db import (
     invalidate_lookup_cache, ensure_good_at_all_locations, ensure_category_at_all_locations,
     STOCK_LOCATIONS,
 )
-from utils.styles import APP_CSS, BRAND_BAR_HTML, get_light_mode_css
+from utils.styles import APP_CSS, BRAND_BAR_HTML
 from utils.formatters import h, fmt_inr
 from utils.auth import require_login, render_logout_button
 
@@ -37,8 +37,6 @@ st.set_page_config(
 require_login()
 render_logout_button()
 st.markdown(APP_CSS, unsafe_allow_html=True)
-if st.session_state.get("light_mode"):
-    st.markdown(get_light_mode_css(), unsafe_allow_html=True)
 st.markdown(BRAND_BAR_HTML, unsafe_allow_html=True)
 
 

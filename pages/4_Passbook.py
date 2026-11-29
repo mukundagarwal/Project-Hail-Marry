@@ -23,7 +23,7 @@ from utils.db import (
     TXNS_PER_PAGE,
     get_cached_customer_names,
 )
-from utils.styles import APP_CSS, BRAND_BAR_HTML, get_light_mode_css
+from utils.styles import APP_CSS, BRAND_BAR_HTML
 from utils.formatters import fmt_inr, fmt_date, h, days_between
 from utils.passbook_helpers import (
     compute_passbook_view, compute_cash_view,
@@ -48,8 +48,6 @@ render_logout_button()
 _ensure_schema_once()
 
 st.markdown(APP_CSS, unsafe_allow_html=True)
-if st.session_state.get("light_mode"):
-    st.markdown(get_light_mode_css(), unsafe_allow_html=True)
 st.markdown(BRAND_BAR_HTML, unsafe_allow_html=True)
 
 # ── Session state ──────────────────────────────────────────────

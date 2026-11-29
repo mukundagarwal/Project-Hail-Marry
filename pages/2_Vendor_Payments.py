@@ -22,7 +22,7 @@ from utils.db import (
     ensure_good_at_all_locations, ensure_category_at_all_locations,
     BANK_ACCOUNTS, DEFAULT_BANK_ACCOUNT,
     _ensure_schema_once)
-from utils.styles import APP_CSS, BRAND_BAR_HTML, get_light_mode_css
+from utils.styles import APP_CSS, BRAND_BAR_HTML
 from utils.formatters import fmt_inr, fmt_date, h, parse_slash_amount
 from utils.auth import require_login, render_logout_button
 from utils.passbook_helpers import clear_passbook_cache
@@ -37,8 +37,6 @@ st.set_page_config(
 require_login()
 render_logout_button()
 st.markdown(APP_CSS, unsafe_allow_html=True)
-if st.session_state.get("light_mode"):
-    st.markdown(get_light_mode_css(), unsafe_allow_html=True)
 st.markdown(BRAND_BAR_HTML, unsafe_allow_html=True)
 _ensure_schema_once()
 

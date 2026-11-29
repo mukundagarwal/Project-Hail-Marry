@@ -9,6 +9,8 @@ Generate a new hash with: python -c "import bcrypt; print(bcrypt.hashpw(b'yourpa
 import time
 import bcrypt
 import streamlit as st
+
+from utils.styles import logo_svg
 from utils.db import (
     record_login_attempt, check_lockout, purge_old_login_attempts,
     LOGIN_MAX_FAILED_ATTEMPTS, LOGIN_LOCKOUT_WINDOW_MINUTES,
@@ -202,9 +204,10 @@ def require_login() -> None:
     _, col, _ = st.columns([1, 1.1, 1])
 
     with col:
-        st.markdown("""
+        _LOGO = logo_svg(62, "auth")
+        st.markdown(f"""
         <div class="auth-card">
-          <div class="auth-orb">🌶️</div>
+          <div class="auth-orb">{_LOGO}</div>
           <div class="auth-brand">S P Spices</div>
           <div class="auth-sub">Business Management Diary</div>
           <div class="auth-divider"></div>

@@ -1,7 +1,8 @@
 """
 Shared CSS and HTML brand constants injected by every page.
-get_dashboard_css(light_mode) is used only by app.py to support the theme toggle.
-All inner pages use APP_CSS directly (always dark).
+The app is dark-themed throughout; every page injects APP_CSS directly.
+logo_svg() renders the S P Spices monogram used in the brand bar, the
+login card and printed reports.
 """
 
 APP_CSS = """
@@ -127,9 +128,50 @@ hr{border-color:#1e1c14!important;margin:1rem 0!important}
 </style>
 """
 
-BRAND_BAR_HTML = """
+def logo_svg(size: int = 40, uid: str = "m", ink: str = "gold") -> str:
+    """
+    Inline SVG monogram used as the S P Spices mark.
+
+    size  pixel width/height of the rendered square
+    uid   suffix for gradient ids, so several logos can share one page
+    ink   "gold" for the dark app chrome, "print" for white-paper reports
+    """
+    if ink == "print":
+        ring, letters, field = "#8A5E12", "#7A4E0A", "#ffffff"
+        sprig = "#6E7A3A"
+    else:
+        ring, letters, field = f"url(#spRing{uid})", f"url(#spRing{uid})", f"url(#spField{uid})"
+        sprig = "#8AB884"
+    return f"""
+<svg viewBox="0 0 64 64" width="{size}" height="{size}" xmlns="http://www.w3.org/2000/svg"
+     role="img" aria-label="S P Spices">
+  <defs>
+    <linearGradient id="spRing{uid}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f6e3b0"/>
+      <stop offset="0.45" stop-color="#e8c97e"/>
+      <stop offset="1" stop-color="#b08a3c"/>
+    </linearGradient>
+    <radialGradient id="spField{uid}" cx="34%" cy="28%" r="78%">
+      <stop offset="0" stop-color="#2f2917"/>
+      <stop offset="1" stop-color="#14100a"/>
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="32" r="29.5" fill="{field}" stroke="{ring}" stroke-width="2"/>
+  <circle cx="32" cy="32" r="25" fill="none" stroke="{ring}" stroke-width="0.6" opacity="0.45"/>
+  <path d="M32 9.4c2.9 1.1 4.3 2.9 4.3 5s-1.4 3.9-4.3 5c-2.9-1.1-4.3-2.9-4.3-5s1.4-3.9 4.3-5z"
+        fill="{sprig}" opacity="0.9"/>
+  <path d="M32 11.6v7.2" stroke="{field if ink == 'print' else '#14100a'}"
+        stroke-width="0.9" opacity="0.55"/>
+  <text x="32" y="43.5" text-anchor="middle"
+        font-family="'Playfair Display',Georgia,'Times New Roman',serif"
+        font-size="25" font-weight="700" letter-spacing="0.5" fill="{letters}">SP</text>
+</svg>
+""".strip()
+
+
+BRAND_BAR_HTML = f"""
 <div class="brand-bar">
-  <div class="brand-icon">🌶️</div>
+  <div class="brand-icon">{logo_svg(38, "bar")}</div>
   <div>
     <div class="brand-name">S P Spices</div>
     <div class="brand-sub">Business Management Diary</div>
@@ -137,214 +179,7 @@ BRAND_BAR_HTML = """
 </div>
 """
 
-_TOGGLE_WRAP_CSS = """
-<style>
-.theme-pill{background:#1a1814;border:1px solid #2a2820;border-radius:12px;padding:0.45rem 0.9rem;display:flex;align-items:center;gap:0.5rem;justify-content:flex-end}
-div[data-testid="column"]:last-child{display:flex;flex-direction:column;justify-content:center}
-</style>
-"""
 
-
-def get_light_mode_css() -> str:
-    """
-    Warm light-brown theme override.
-    Palette: tan/leather backgrounds, dark-brown text, gold accents.
-      bg main   #C9B99A   card/panel  #D5C6A8   sidebar     #BBA888
-      input bg  #CCBEA8   button bg   #C0AE96   border      #9E8A6A
-      text      #2A1808   muted       #6A5438   faint       #88705A
-    Inject via st.markdown() AFTER APP_CSS on every page when light_mode is active.
-    """
-    return """
-<style>
-/* ── Core layout ── */
-html,body,
-[data-testid="stAppViewContainer"],
-[data-testid="stAppViewContainer"]>.main,
-[data-testid="stMainBlockContainer"],
-[data-testid="block-container"],
-section[data-testid="stMain"]>div,
-section[data-testid="stMain"]{background:#C9B99A!important;color:#2A1808!important}
-
-/* ── Sidebar ── */
-[data-testid="stSidebar"],[data-testid="stSidebar"]>div:first-child{background:#BBA888!important}
-[data-testid="stSidebar"] p,[data-testid="stSidebar"] span,[data-testid="stSidebar"] div,
-[data-testid="stSidebar"] label{color:#2A1808!important}
-[data-testid="stSidebar"] hr{border-color:#9E8A6A!important}
-[data-testid="stSidebar"] .stButton>button{background:#B0A08A!important;color:#2A1808!important;border-color:#9E8A6A!important}
-[data-testid="stSidebar"] .stButton>button:hover{background:#8A5E12!important;color:#fff!important;border-color:#8A5E12!important}
-
-/* ── Brand bar ── */
-.brand-bar{border-bottom-color:#9E8A6A!important}
-.brand-name{color:#7A4E0A!important}
-.brand-sub{color:#6A5438!important}
-
-/* ── Page headings ── */
-.page-title{color:#7A4E0A!important}
-.page-sub{color:#6A5438!important}
-
-/* ── Nav cards (dashboard) ── */
-.nav-card{background:#D5C6A8!important;border-color:#9E8A6A!important;box-shadow:0 2px 8px rgba(0,0,0,0.12)!important}
-.nav-card:hover{border-color:#8A5E12!important;box-shadow:0 6px 20px rgba(138,94,18,0.18)!important;transform:translateY(-3px)!important}
-.nav-card .card-num{color:#B8A888!important}
-.nav-card .card-label{color:#2A1808!important}
-.nav-card .card-desc{color:#6A5438!important}
-
-/* ── Stat pills ── */
-.stat-pill{background:#D5C6A8!important;border-color:#9E8A6A!important}
-.stat-pill .sp-label{color:#6A5438!important}
-.stat-pill .sp-value{color:#7A4E0A!important}
-.stat-pill .sp-sub{color:#88705A!important}
-
-/* ── Buttons ── */
-.stButton>button{background:#C0AE96!important;color:#2A1808!important;border-color:#9E8A6A!important}
-.stButton>button:hover{background:#8A5E12!important;color:#fff!important;border-color:#8A5E12!important}
-.back-btn>button{color:#6A5438!important;background:transparent!important;border:none!important}
-.back-btn>button:hover{color:#8A5E12!important;background:transparent!important}
-
-/* ── Text inputs ── */
-[data-testid="stTextInput"] input{background:#CCBEA8!important;border-color:#9E8A6A!important;color:#2A1808!important}
-[data-testid="stTextInput"] input:focus{border-color:#8A5E12!important;box-shadow:0 0 0 2px rgba(138,94,18,0.2)!important}
-[data-testid="stTextInput"] input::placeholder{color:#9A8268!important}
-[data-testid="stTextInput"] label{color:#6A5438!important;font-size:0.78rem!important}
-
-/* ── Date input ── */
-[data-testid="stDateInput"] input,[data-testid="stDateInput"]>div>div{background:#CCBEA8!important;border-color:#9E8A6A!important;color:#2A1808!important}
-[data-testid="stDateInput"] label{color:#6A5438!important}
-
-/* ── Number input ── */
-.stNumberInput>div>div>input,[data-testid="stNumberInput"] input{background:#CCBEA8!important;border-color:#9E8A6A!important;color:#2A1808!important}
-[data-testid="stNumberInput"] label{color:#6A5438!important}
-[data-testid="stNumberInput"] button{background:#C0AE96!important;border-color:#9E8A6A!important;color:#2A1808!important}
-
-/* ── Selectbox ── */
-.stSelectbox>div>div,[data-testid="stSelectbox"]>div>div{background:#CCBEA8!important;border-color:#9E8A6A!important;color:#2A1808!important}
-[data-testid="stSelectbox"] label{color:#6A5438!important}
-[data-baseweb="select"]>div{background:#CCBEA8!important;border-color:#9E8A6A!important}
-[data-baseweb="select"] span{color:#2A1808!important}
-[data-baseweb="popover"]>div{background:#D5C6A8!important;border-color:#9E8A6A!important}
-li[role="option"]{background:#D5C6A8!important;color:#2A1808!important}
-li[role="option"]:hover,li[role="option"][aria-selected="true"]{background:#C9B99A!important}
-
-/* ── Checkbox / Radio / Toggle ── */
-[data-testid="stCheckbox"] label,[data-testid="stRadio"] label,[data-testid="stToggle"] label{color:#2A1808!important}
-[data-testid="stRadio"] div{color:#2A1808!important}
-
-/* ── Expander ── */
-[data-testid="stExpander"]{background:#D5C6A8!important;border-color:#9E8A6A!important}
-[data-testid="stExpander"] summary{color:#2A1808!important}
-[data-testid="stExpander"] summary:hover{color:#8A5E12!important}
-[data-testid="stExpander"]>div{background:#D5C6A8!important}
-
-/* ── Form ── */
-[data-testid="stForm"]{background:#D5C6A8!important;border-color:#9E8A6A!important}
-[data-testid="stForm"] label{color:#6A5438!important}
-
-/* ── Popover ── */
-[data-testid="stPopover"]>div,[data-testid="stPopoverBody"]{background:#D5C6A8!important;border-color:#9E8A6A!important}
-[data-testid="stPopoverBody"] *{color:#2A1808!important}
-[data-testid="stPopoverBody"] .stButton>button{background:#C0AE96!important;color:#2A1808!important;border-color:#9E8A6A!important}
-[data-testid="stPopoverBody"] .stButton>button:hover{background:#8A5E12!important;color:#fff!important}
-
-/* ── Filter bar ── */
-.filter-bar{background:#BBA888!important;border-color:#9E8A6A!important}
-.filter-label{color:#6A5438!important}
-
-/* ── Ledger header ── */
-.ledger-header{background:linear-gradient(135deg,#C9B99A,#C2B090)!important;border-color:#9E8A6A!important}
-.lh-name{color:#7A4E0A!important}
-.lh-id{color:#6A5438!important}
-
-/* ── Cart / bill items ── */
-.cart-item{background:#D5C6A8!important;border-color:#9E8A6A!important}
-.ci-name{color:#7A4E0A!important}
-.ci-detail{color:#6A5438!important}
-.ci-total{color:#3A7834!important}
-
-/* ── Bill total box ── */
-.bill-total-box{background:#C8D8C4!important;border-color:#8AB884!important}
-.bt-row{color:#3A6834!important}
-
-/* ── Items table ── */
-.items-table th{color:#6A5438!important;border-bottom-color:#9E8A6A!important}
-.items-table td{color:#2A1808!important;border-bottom-color:#B8A888!important}
-.items-table .td-goods{color:#2A1808!important}
-.items-table .td-num{color:#6A5438!important}
-.items-footer{border-top-color:#8AB884!important;color:#7A4E0A!important}
-
-/* ── Timeline ── */
-.tl-card{background:#D5C6A8!important;border-color:#9E8A6A!important}
-.tl-card:hover{border-color:#8A5E12!important}
-.tl-date{color:#6A5438!important}
-.tl-label{color:#5A4028!important}
-.tl-amount{color:#2A1808!important}
-.tl-days{color:#3A5878!important;background:#C0CCDC!important}
-.tl-remaining{background:#C4CCE0!important;border-color:#9AA8C4!important}
-.tl-remaining-label{color:#5A6888!important}
-.tl-interest{color:#3A6090!important}
-
-/* ── Bill breakdown ── */
-.bill-breakdown{background:#C8D8C4!important;border-color:#8AB884!important}
-.bb-row{border-bottom-color:#A8C8A4!important}
-.bb-row .bb-label{color:#3A6834!important}
-.bb-row .bb-val{color:#2A1808!important}
-.bb-row.bb-total{border-top-color:#3A7834!important}
-.bb-row.bb-total .bb-label,.bb-row.bb-total .bb-val{color:#3A7834!important}
-
-/* ── Status badges ── */
-.cs-calculated{background:#C4DCC4!important;color:#2A6424!important;border-color:#8AB884!important}
-.cs-pending{background:#E0C8A0!important;color:#8A4800!important;border-color:#C89840!important}
-.badge-paid{background:#C4DCC4!important;color:#2A6424!important;border-color:#8AB884!important}
-.badge-pending{background:#E0C4A0!important;color:#8A3800!important;border-color:#C89060!important}
-.badge-partial{background:#C4CCE0!important;color:#2A4888!important;border-color:#8A9CC4!important}
-.badge-bp-paid{background:#C4DCC4!important;color:#2A6424!important;border-color:#8AB884!important}
-.badge-bp-unpaid{background:#E0C4C4!important;color:#882A2A!important;border-color:#C48A8A!important}
-
-/* ── Detail grid ── */
-.detail-cell{background:#C9B99A!important;border:1px solid #9E8A6A!important}
-.dc-label{color:#6A5438!important}
-.dc-value{color:#2A1808!important}
-
-/* ── Summary panel ── */
-.sum-panel{background:#C4CCE0!important;border-color:#9AA8C4!important}
-.sum-panel-title{color:#2A4888!important}
-.sum-cell{background:#CCD0E8!important;border-color:#9AA8C4!important}
-.sum-cell .sc-l{color:#5A6888!important}
-.sum-cell .sc-v{color:#2A4888!important}
-
-/* ── Warn / rule / info boxes ── */
-.warn-box{background:#E0C890!important;border-color:#C89840!important;color:#6A3400!important}
-.warn-box strong{color:#8A4800!important}
-.rule-note{background:#DDD0A0!important;border-color:#C8B050!important;color:#5A4A10!important}
-.info-chip{background:#C4CCE0!important;border-color:#9AA8C4!important;color:#2A4888!important}
-
-/* ── Overdue alert ── */
-.overdue-alert{background:#E0B8B8!important;border-color:#C47878!important;color:#8A1010!important}
-.overdue-alert .oa-days{color:#700000!important}
-
-/* ── Dividers & scrollbar ── */
-hr{border-color:#9E8A6A!important}
-::-webkit-scrollbar-track{background:#C2B298!important}
-::-webkit-scrollbar-thumb{background:#9E8A6A!important}
-
-/* ── Empty state ── */
-.empty-state{color:#6A5438!important}
-
-/* ── Generic markdown text ── */
-[data-testid="stMarkdownContainer"] p,[data-testid="stMarkdownContainer"] li{color:#2A1808!important}
-[data-testid="stCaption"]{color:#6A5438!important}
-
-/* ── Streamlit alerts ── */
-[data-testid="stAlert"]{background:#D5C6A8!important}
-
-/* ── Theme toggle pill ── */
-.theme-pill{background:#D5C6A8!important;border-color:#9E8A6A!important;box-shadow:0 1px 4px rgba(0,0,0,0.1)!important}
-</style>
-"""
-
-
-def get_dashboard_css(light_mode: bool = False) -> str:
-    """Full CSS for the dashboard page (includes theme toggle pill styles)."""
-    base = APP_CSS + _TOGGLE_WRAP_CSS
-    if light_mode:
-        return base + get_light_mode_css()
-    return base
+def get_dashboard_css() -> str:
+    """Full CSS for the dashboard page."""
+    return APP_CSS

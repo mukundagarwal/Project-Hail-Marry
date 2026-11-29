@@ -31,7 +31,7 @@ from utils.db import (
 )
 from utils.formatters import fmt_date, fmt_inr, parse_slash_amount, days_between, h
 from utils.calculator import calculate_final_settlement, line_total, _days_30_360
-from utils.styles import APP_CSS, BRAND_BAR_HTML, get_light_mode_css
+from utils.styles import APP_CSS, BRAND_BAR_HTML, logo_svg
 from utils.auth import require_login, render_logout_button
 from utils.passbook_helpers import clear_passbook_cache
 
@@ -48,8 +48,6 @@ render_logout_button()
 _ensure_schema_once()
 
 st.markdown(APP_CSS, unsafe_allow_html=True)
-if st.session_state.get("light_mode"):
-    st.markdown(get_light_mode_css(), unsafe_allow_html=True)
 st.markdown(BRAND_BAR_HTML, unsafe_allow_html=True)
 
 # ── Session state defaults ─────────────────────────────────────
@@ -782,9 +780,11 @@ tfoot tr td{{font-weight:700;background:#e8e8e8;border-top:2px solid #333;font-s
 @media print{{@page{{margin:15mm;size:A4 landscape}}body{{padding:0;font-size:11px}}}}
 </style></head><body>
 <div class="header">
-  <div><h1>🌶️ S P Spices</h1>
+  <div style="display:flex;gap:10px;align-items:flex-start">
+    <div>{logo_svg(34, "rpt", ink="print")}</div>
+    <div><h1>S P Spices</h1>
        <div style="font-size:14px;font-weight:600;margin-top:4px">Batch Settlement Report</div>
-       <div style="font-size:12px;color:#555;margin-top:2px">Broker: <strong>{h(bname)}</strong></div></div>
+       <div style="font-size:12px;color:#555;margin-top:2px">Broker: <strong>{h(bname)}</strong></div></div></div>
   <div class="meta">Generated: {fmt_date(date.today())}<br>Transactions: {len(df_s)}<br>Rate: {INTEREST_RATE_PCT}% p.a.</div>
 </div>
 <div class="summary">
