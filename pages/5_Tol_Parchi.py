@@ -70,7 +70,7 @@ def _reset_form():
     st.session_state.tp_items = []
     st.session_state.tp_edit_id = None
     for k in ("tp_bags", "tp_bagrate", "tp_kg", "tp_rate",
-              "tp_majduri", "tp_bardana", "tp_note", "tp_customer"):
+              "tp_majduri", "tp_note", "tp_customer"):
         st.session_state.pop(k, None)
 
 
@@ -145,8 +145,8 @@ def render_day():
             f'color:#e8c97e">{fmt_inr(summary["total"])}</div></div>'
             f'<div style="text-align:right;font-size:0.72rem;color:#7a7060;'
             f'line-height:1.8">Goods {fmt_inr(summary["goods"])} &nbsp;·&nbsp; '
-            f'Majduri {fmt_inr(summary["majduri"])} &nbsp;·&nbsp; '
-            f'Bardana {fmt_inr(summary["bardana"])}{_pending}</div></div>',
+            f'Bardana {fmt_inr(summary["bardana"])} &nbsp;·&nbsp; '
+            f'Majduri {fmt_inr(summary["majduri"])}{_pending}</div></div>',
             unsafe_allow_html=True)
 
     st.markdown("<div style='height:0.9rem'></div>", unsafe_allow_html=True)
@@ -207,8 +207,8 @@ def _render_parchi(p: dict):
             st.markdown(
                 f'<div style="text-align:right">'
                 f'<div style="font-size:0.72rem;color:#7a7060">Goods {fmt_inr(t["goods"])}</div>'
-                f'<div style="font-size:0.72rem;color:#8dd87a">+ Majduri {fmt_inr(t["majduri"])}</div>'
                 f'<div style="font-size:0.72rem;color:#c79a6a">+ Bardana {fmt_inr(t["bardana"])}</div>'
+                f'<div style="font-size:0.72rem;color:#8dd87a">+ Majduri {fmt_inr(t["majduri"])}</div>'
                 f'<div style="margin-top:6px;border:1px solid #3a3528;border-radius:9px;'
                 f'padding:5px 10px;background:#201d16">'
                 f'<div style="font-size:0.58rem;color:#6b6454;letter-spacing:0.1em;'
@@ -368,12 +368,12 @@ def _print_html(p: dict) -> str:
     <div style="display:flex;justify-content:flex-end;margin-top:14px">
       <div style="width:290px;font-size:13px">
         <div style="display:flex;justify-content:space-between;padding:4px 0">
-          <span style="color:#555">Goods amount</span><span>{fmt_inr(t["goods"])}</span></div>
+          <span style="color:#555">Goods ({t["kg"]:g} kg)</span><span>{fmt_inr(t["goods"])}</span></div>
         <div style="display:flex;justify-content:space-between;padding:4px 0">
-          <span style="color:#555">Add Majduri</span><span>{fmt_inr(t["majduri"])}</span></div>
+          <span style="color:#555">Bardana ({t["bags"]:g} bags)</span><span>{fmt_inr(t["bardana"])}</span></div>
         <div style="display:flex;justify-content:space-between;padding:4px 0;
                     border-bottom:1px solid #ddd">
-          <span style="color:#555">Add Bardana</span><span>{fmt_inr(t["bardana"])}</span></div>
+          <span style="color:#555">Add Majduri</span><span>{fmt_inr(t["majduri"])}</span></div>
         <div style="display:flex;justify-content:space-between;align-items:center;
                     margin-top:9px;border:2px solid #1a1a1a;border-radius:3px;padding:9px 11px">
           <span style="font-size:11px;text-transform:uppercase;font-weight:600">Total Bill</span>
@@ -396,7 +396,6 @@ def _load_for_edit(p: dict):
         for i in p["items"]]
     st.session_state.tp_customer = p["customer_name"]
     st.session_state.tp_majduri = str(p["majduri"] or "")
-    st.session_state.tp_bardana = str(p["bardana"] or "")
     st.session_state.tp_note = p["notes"] or ""
     st.session_state.tp_broker_preset = p["broker_id"]
     st.session_state.tp_page = "edit"
@@ -525,35 +524,28 @@ def render_form():
 
     # ── charges and total ──
     st.markdown("<div style='height:0.6rem'></div>", unsafe_allow_html=True)
-    m1, m2 = st.columns(2)
+    m1, _m2 = st.columns(2)
     with m1:
         majduri_s = st.text_input("Add Majduri (₹)", placeholder="0", key="tp_majduri")
-    with m2:
-        bardana_s = st.text_input("Add Bardana (₹)", placeholder="0", key="tp_bardana")
 
     try:
         majduri = parse_slash_amount(majduri_s or "0")
     except Exception:
         majduri = 0.0
-    try:
-        bardana = parse_slash_amount(bardana_s or "0")
-    except Exception:
-        bardana = 0.0
 
-    totals = parchi_totals(st.session_state.tp_items, majduri, bardana)
+    totals = parchi_totals(st.session_state.tp_items, majduri)
     st.markdown(
         f'<div style="background:#181610;border:1px solid #3a3528;border-radius:12px;'
         f'padding:0.9rem 1.1rem;margin-top:0.5rem">'
         f'<div style="display:flex;justify-content:space-between;font-size:0.84rem;'
-        f'color:#b8ae99"><span>Goods total · {totals["bags"]:g} bags · '
-        f'{totals["kg"]:g} kg</span><span style="color:#f0ebe0">'
-        f'{fmt_inr(totals["goods"])}</span></div>'
+        f'color:#b8ae99"><span>Goods · {totals["kg"]:g} kg</span>'
+        f'<span style="color:#f0ebe0">{fmt_inr(totals["goods"])}</span></div>'
+        f'<div style="display:flex;justify-content:space-between;font-size:0.84rem;'
+        f'color:#c79a6a;margin-top:4px"><span>+ Bardana · {totals["bags"]:g} bags'
+        f'</span><span>{fmt_inr(totals["bardana"])}</span></div>'
         f'<div style="display:flex;justify-content:space-between;font-size:0.84rem;'
         f'color:#8dd87a;margin-top:4px"><span>+ Majduri</span>'
         f'<span>{fmt_inr(totals["majduri"])}</span></div>'
-        f'<div style="display:flex;justify-content:space-between;font-size:0.84rem;'
-        f'color:#c79a6a;margin-top:4px"><span>+ Bardana</span>'
-        f'<span>{fmt_inr(totals["bardana"])}</span></div>'
         f'<div style="border-top:1px solid #2f2b21;margin-top:9px;padding-top:9px;'
         f'display:flex;justify-content:space-between;align-items:center">'
         f'<span style="font-size:0.66rem;color:#6b6454;letter-spacing:0.12em;'
@@ -586,11 +578,11 @@ def render_form():
                             update_parchi(conn, st.session_state.tp_edit_id,
                                           broker_id, customer,
                                           st.session_state.tp_items,
-                                          majduri, bardana, note)
+                                          majduri, note)
                         else:
                             save_parchi(conn, d, broker_id, customer,
                                         st.session_state.tp_items,
-                                        majduri, bardana, note)
+                                        majduri, note)
                     invalidate_customer_cache()
                     _reset_form()
                     st.session_state.tp_page = "day"

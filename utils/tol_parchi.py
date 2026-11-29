@@ -5,8 +5,11 @@ Pure-Python helpers, no Streamlit imports, so tests can exercise the whole
 posting path against the in-memory SQLite fixture.
 
 A parchi is a slip written when goods are weighed out: one broker, one
-customer, one or more goods lines, plus two custom charges (majduri and
-bardana). Parchis are entered through the day as `Draft` and nothing leaves
+customer, and one or more goods lines. What the customer owes splits three
+ways — the weight value (kg x rate), the bardana (bags x price per bag) and
+the majduri, the only figure typed by hand.
+
+Parchis are entered through the day as `Draft` and nothing leaves
 the page until the day is posted — `post_day()` then turns every draft of
 that date into a customer bill and deducts its goods from stock, so the whole
 day can be checked once and committed together.
@@ -43,24 +46,29 @@ def parchi_line_total(bags, bag_rate, quantity_kg, rate) -> float:
                  + float(quantity_kg or 0) * float(rate or 0), 2)
 
 
-def parchi_totals(items, majduri=0, bardana=0) -> dict:
+def parchi_totals(items, majduri=0) -> dict:
     """
-    Totals for one parchi.
+    Totals for one parchi, split the way the slip reads.
 
     items: dicts carrying bags, bag_rate, quantity_kg, rate.
-    Returns goods (sum of the lines), majduri, bardana, total (what the
-    customer owes), and the bag/weight tallies shown on the slip.
+
+    goods    the weight value, sum of kg x rate
+    bardana  the bag money, sum of bags x price per bag — derived, never
+             typed, and part of what the customer owes
+    majduri  the one hand-entered charge
+    total    goods + bardana + majduri, which is also the sum of the line
+             totals plus majduri, so the bill and the slip always agree
     """
-    goods = round(sum(parchi_line_total(i.get("bags"), i.get("bag_rate"),
-                                        i.get("quantity_kg"), i.get("rate"))
+    goods = round(sum(float(i.get("quantity_kg") or 0) * float(i.get("rate") or 0)
                       for i in items), 2)
+    bardana = round(sum(float(i.get("bags") or 0) * float(i.get("bag_rate") or 0)
+                        for i in items), 2)
     majduri = round(float(majduri or 0), 2)
-    bardana = round(float(bardana or 0), 2)
     return {
         "goods": goods,
-        "majduri": majduri,
         "bardana": bardana,
-        "total": round(goods + majduri + bardana, 2),
+        "majduri": majduri,
+        "total": round(goods + bardana + majduri, 2),
         "bags": round(sum(float(i.get("bags") or 0) for i in items), 2),
         "kg": round(sum(float(i.get("quantity_kg") or 0) for i in items), 2),
     }
@@ -118,8 +126,7 @@ def day_parchis(conn, on_date) -> list:
             f"SELECT * FROM tol_parchi_items WHERE parchi_id = {ph} ORDER BY item_id",
             (parchi["parchi_id"],)).fetchall()
         parchi["items"] = [dict(i) for i in items]
-        parchi["totals"] = parchi_totals(parchi["items"],
-                                         parchi["majduri"], parchi["bardana"])
+        parchi["totals"] = parchi_totals(parchi["items"], parchi["majduri"])
         out.append(parchi)
     return out
 
@@ -149,7 +156,7 @@ def dates_with_parchis(conn, limit: int = 60) -> list:
 
 
 def save_parchi(conn, on_date, broker_id: int, customer_name: str,
-                items: list, majduri=0, bardana=0, notes: str = "") -> int:
+                items: list, majduri=0, notes: str = "") -> int:
     """
     Insert one draft parchi and its goods lines. Does NOT commit.
     Returns the new parchi_id.
@@ -161,12 +168,12 @@ def save_parchi(conn, on_date, broker_id: int, customer_name: str,
     import sqlite3 as _sqlite3
     is_sqlite = isinstance(conn, _sqlite3.Connection)
 
-    cols = ("parchi_date, broker_id, customer_name, majduri, bardana, "
+    cols = ("parchi_date, broker_id, customer_name, majduri, "
             "notes, status, created_at")
     vals = (str(on_date), broker_id, (customer_name or "").strip(),
-            round(float(majduri or 0), 2), round(float(bardana or 0), 2),
+            round(float(majduri or 0), 2),
             notes or "", STATUS_DRAFT, _now_ts())
-    marks = ", ".join([ph] * 8)
+    marks = ", ".join([ph] * len(vals))
 
     if is_sqlite:
         conn.execute(f"INSERT INTO tol_parchi ({cols}) VALUES ({marks})", vals)
@@ -195,7 +202,7 @@ def _insert_items(conn, parchi_id: int, items: list) -> None:
 
 
 def update_parchi(conn, parchi_id: int, broker_id: int, customer_name: str,
-                  items: list, majduri=0, bardana=0, notes: str = "") -> None:
+                  items: list, majduri=0, notes: str = "") -> None:
     """
     Rewrite a parchi and its lines. Does NOT commit.
 
@@ -215,10 +222,9 @@ def update_parchi(conn, parchi_id: int, broker_id: int, customer_name: str,
 
     conn.execute(
         f"UPDATE tol_parchi SET broker_id = {ph}, customer_name = {ph}, "
-        f"majduri = {ph}, bardana = {ph}, notes = {ph} WHERE parchi_id = {ph}",
+        f"majduri = {ph}, notes = {ph} WHERE parchi_id = {ph}",
         (broker_id, (customer_name or "").strip(),
-         round(float(majduri or 0), 2), round(float(bardana or 0), 2),
-         notes or "", parchi_id))
+         round(float(majduri or 0), 2), notes or "", parchi_id))
     conn.execute(f"DELETE FROM tol_parchi_items WHERE parchi_id = {ph}", (parchi_id,))
     _insert_items(conn, parchi_id, items)
 

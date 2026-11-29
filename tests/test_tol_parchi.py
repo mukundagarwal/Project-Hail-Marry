@@ -85,19 +85,34 @@ def test_line_total_handles_blank_fields():
     assert parchi_line_total(0, 0, 0, 0) == 0.0
 
 
-def test_totals_include_majduri_and_bardana():
-    t = parchi_totals([_line(), _line(bags=5, kg=100, rate=50)],
-                      majduri=400, bardana=380)
-    assert t["goods"] == 40200.0 + 5100.0
+def test_goods_is_weight_value_and_bardana_is_bag_money():
+    # 10 bags x 20 + 5 bags x 20 = 300 bardana
+    # 400 kg x 100 + 100 kg x 50 = 45,000 goods
+    t = parchi_totals([_line(), _line(bags=5, kg=100, rate=50)], majduri=400)
+    assert t["goods"] == 45000.0
+    assert t["bardana"] == 300.0
     assert t["majduri"] == 400
-    assert t["bardana"] == 380
-    assert t["total"] == t["goods"] + 780
+    assert t["total"] == 45000.0 + 300.0 + 400
     assert t["bags"] == 15
     assert t["kg"] == 500
 
 
+def test_total_equals_the_line_totals_plus_majduri():
+    """The slip and the bill must agree: bardana is inside the lines already."""
+    items = [_line(), _line(bags=5, kg=100, rate=50)]
+    lines = sum(parchi_line_total(i["bags"], i["bag_rate"],
+                                  i["quantity_kg"], i["rate"]) for i in items)
+    assert parchi_totals(items, majduri=400)["total"] == lines + 400
+
+
+def test_bardana_is_zero_without_bags():
+    t = parchi_totals([_line(bags=0, bag_rate=0)], majduri=0)
+    assert t["bardana"] == 0.0
+    assert t["total"] == t["goods"]
+
+
 def test_totals_of_an_empty_parchi_are_zero():
-    t = parchi_totals([], majduri=0, bardana=0)
+    t = parchi_totals([], majduri=0)
     assert t["goods"] == 0 and t["total"] == 0
 
 
@@ -160,12 +175,13 @@ def test_a_new_parchi_starts_as_draft(db, broker):
 
 
 def test_day_summary_adds_up_every_parchi(db, broker):
-    save_parchi(db, TODAY, broker, "A", [_line()], majduri=400, bardana=380)
-    save_parchi(db, TODAY, broker, "B", [_line()], majduri=100, bardana=20)
+    save_parchi(db, TODAY, broker, "A", [_line()], majduri=400)
+    save_parchi(db, TODAY, broker, "B", [_line()], majduri=100)
     s = day_summary(day_parchis(db, TODAY))
     assert s["count"] == 2 and s["drafts"] == 2
-    assert s["majduri"] == 500 and s["bardana"] == 400
-    assert s["total"] == s["goods"] + 900
+    assert s["majduri"] == 500
+    assert s["bardana"] == 400          # 2 x (10 bags x 20)
+    assert s["total"] == s["goods"] + s["bardana"] + 500
 
 
 def test_saving_a_parchi_without_lines_is_refused(db, broker):
@@ -184,7 +200,7 @@ def test_nothing_reaches_bills_or_stock_before_posting(db, broker, stocked):
 
 
 def test_posting_creates_one_bill_per_parchi(db, broker, stocked):
-    save_parchi(db, TODAY, broker, "Ramesh", [_line()], majduri=400, bardana=380)
+    save_parchi(db, TODAY, broker, "Ramesh", [_line()], majduri=400)
     save_parchi(db, TODAY, broker, "Shyam", [_line(bags=5, kg=100)])
     result = post_day(db, TODAY)
     assert result["posted"] == 2
@@ -192,12 +208,13 @@ def test_posting_creates_one_bill_per_parchi(db, broker, stocked):
                       ).fetchone()["n"] == 2
 
 
-def test_the_bill_total_includes_majduri_and_bardana(db, broker, stocked):
-    save_parchi(db, TODAY, broker, "Ramesh", [_line()], majduri=400, bardana=380)
+def test_the_bill_total_carries_goods_bardana_and_majduri(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line()], majduri=400)
     post_day(db, TODAY)
     total = db.execute("SELECT total_amount FROM customer_transactions"
                        ).fetchone()["total_amount"]
-    assert total == 40200.0 + 400 + 380
+    # 400 kg x 100 goods + 10 bags x 20 bardana + 400 majduri
+    assert total == 40000.0 + 200.0 + 400
 
 
 def test_posting_deducts_stock_from_shop(db, broker, stocked):
@@ -303,7 +320,7 @@ def test_editing_a_posted_parchi_reverses_then_redrafts(db, broker, stocked):
     pid = day_parchis(db, TODAY)[0]["parchi_id"]
 
     update_parchi(db, pid, broker, "Ramesh", [_line(bags=4, kg=100)],
-                  majduri=50, bardana=25)
+                  majduri=50)
 
     p = day_parchis(db, TODAY)[0]
     assert p["status"] == STATUS_DRAFT

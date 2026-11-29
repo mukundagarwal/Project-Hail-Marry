@@ -670,7 +670,6 @@ def _sqlite_ddl(conn):
             broker_id      INTEGER NOT NULL REFERENCES brokers(broker_id),
             customer_name  TEXT NOT NULL DEFAULT '',
             majduri        REAL NOT NULL DEFAULT 0,
-            bardana        REAL NOT NULL DEFAULT 0,
             notes          TEXT,
             status         TEXT NOT NULL DEFAULT 'Draft',
             transaction_id INTEGER REFERENCES customer_transactions(transaction_id),
@@ -826,7 +825,6 @@ def ensure_schema(conn=None):
                     broker_id      INTEGER NOT NULL REFERENCES brokers(broker_id),
                     customer_name  TEXT NOT NULL DEFAULT '',
                     majduri        DOUBLE PRECISION NOT NULL DEFAULT 0,
-                    bardana        DOUBLE PRECISION NOT NULL DEFAULT 0,
                     notes          TEXT,
                     status         TEXT NOT NULL DEFAULT 'Draft',
                     transaction_id INTEGER REFERENCES customer_transactions(transaction_id),
@@ -845,6 +843,9 @@ def ensure_schema(conn=None):
                     rate        DOUBLE PRECISION NOT NULL DEFAULT 0,
                     line_total  DOUBLE PRECISION NOT NULL DEFAULT 0
                 )""")
+            # bardana became a derived figure (bags x price per bag), so the
+            # stored column is gone; drop it where an earlier build made it.
+            conn.execute("ALTER TABLE tol_parchi DROP COLUMN IF EXISTS bardana")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tol_parchi_date "
                          "ON tol_parchi (parchi_date)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tol_parchi_items_parchi "
