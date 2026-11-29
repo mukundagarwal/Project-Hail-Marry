@@ -10,7 +10,7 @@ import time
 import bcrypt
 import streamlit as st
 
-from utils.styles import logo_svg
+from utils.styles import logo_img
 from utils.db import (
     record_login_attempt, check_lockout, purge_old_login_attempts,
     LOGIN_MAX_FAILED_ATTEMPTS, LOGIN_LOCKOUT_WINDOW_MINUTES,
@@ -47,24 +47,13 @@ section[data-testid="stMain"] {
     box-shadow: 0 24px 80px rgba(0,0,0,0.55);
     margin-top: 6vh;
 }
-.auth-orb {
-    font-size: 3rem;
-    display: inline-flex;
-    align-items: center;
+.auth-logo {
+    display: flex;
     justify-content: center;
-    width: 84px; height: 84px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 35% 35%, #2e2916, #181208);
-    border: 1px solid #3e3520;
-    box-shadow: 0 0 36px rgba(232,201,126,0.1), 0 6px 24px rgba(0,0,0,0.4);
-    margin-bottom: 1.2rem;
+    margin-bottom: 1.4rem;
 }
-.auth-brand {
-    font-family: 'Playfair Display', serif;
-    font-size: 2.1rem; font-weight: 700;
-    color: #e8c97e; letter-spacing: 0.02em;
-    margin-bottom: 0.2rem;
-    line-height: 1.2;
+.auth-logo img {
+    filter: drop-shadow(0 6px 22px rgba(0,0,0,0.45));
 }
 .auth-sub {
     font-size: 0.67rem; color: #4a4438;
@@ -204,11 +193,10 @@ def require_login() -> None:
     _, col, _ = st.columns([1, 1.1, 1])
 
     with col:
-        _LOGO = logo_svg(62, "auth")
+        _LOGO = logo_img(104, "full")
         st.markdown(f"""
         <div class="auth-card">
-          <div class="auth-orb">{_LOGO}</div>
-          <div class="auth-brand">S P Spices</div>
+          <div class="auth-logo">{_LOGO}</div>
           <div class="auth-sub">Business Management Diary</div>
           <div class="auth-divider"></div>
           <div class="auth-label">🔒 &nbsp; Enter Password to Continue</div>

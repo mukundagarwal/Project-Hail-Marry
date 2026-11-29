@@ -31,7 +31,7 @@ from utils.db import (
 )
 from utils.formatters import fmt_date, fmt_inr, parse_slash_amount, days_between, h
 from utils.calculator import calculate_final_settlement, line_total, _days_30_360
-from utils.styles import APP_CSS, BRAND_BAR_HTML, logo_svg
+from utils.styles import APP_CSS, BRAND_BAR_HTML, logo_img
 from utils.auth import require_login, render_logout_button
 from utils.passbook_helpers import clear_passbook_cache
 
@@ -781,7 +781,7 @@ tfoot tr td{{font-weight:700;background:#e8e8e8;border-top:2px solid #333;font-s
 </style></head><body>
 <div class="header">
   <div style="display:flex;gap:10px;align-items:flex-start">
-    <div>{logo_svg(34, "rpt", ink="print")}</div>
+    <div>{logo_img(38)}</div>
     <div><h1>S P Spices</h1>
        <div style="font-size:14px;font-weight:600;margin-top:4px">Batch Settlement Report</div>
        <div style="font-size:12px;color:#555;margin-top:2px">Broker: <strong>{h(bname)}</strong></div></div></div>

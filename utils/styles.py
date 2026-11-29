@@ -1,9 +1,13 @@
 """
 Shared CSS and HTML brand constants injected by every page.
 The app is dark-themed throughout; every page injects APP_CSS directly.
-logo_svg() renders the S P Spices monogram used in the brand bar, the
-login card and printed reports.
+logo_img() returns the S P Spices logo as an inline <img>, used by the
+brand bar, the login card and printed reports.
 """
+
+import base64
+import functools
+import pathlib
 
 APP_CSS = """
 <style>
@@ -15,7 +19,7 @@ html,body,[data-testid="stAppViewContainer"]{background:#0f0e0c!important;color:
 #MainMenu,footer,header{visibility:hidden}
 [data-testid="stDecoration"]{display:none}
 .brand-bar{display:flex;align-items:center;gap:12px;padding:0.6rem 0 1.4rem 0;border-bottom:1px solid #2a2820;margin-bottom:2rem}
-.brand-icon{font-size:2rem;line-height:1}
+.brand-icon{display:flex;align-items:center;line-height:0}
 .brand-name{font-family:'Playfair Display',serif;font-size:1.6rem;font-weight:700;color:#e8c97e;letter-spacing:0.02em}
 .brand-sub{font-size:0.72rem;color:#7a7060;letter-spacing:0.12em;text-transform:uppercase;margin-top:2px}
 .page-title{font-family:'Playfair Display',serif;font-size:1.9rem;font-weight:600;color:#e8c97e;margin-bottom:0.3rem}
@@ -128,50 +132,40 @@ hr{border-color:#1e1c14!important;margin:1rem 0!important}
 </style>
 """
 
-def logo_svg(size: int = 40, uid: str = "m", ink: str = "gold") -> str:
-    """
-    Inline SVG monogram used as the S P Spices mark.
+_ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 
-    size  pixel width/height of the rendered square
-    uid   suffix for gradient ids, so several logos can share one page
-    ink   "gold" for the dark app chrome, "print" for white-paper reports
+#: Square emblem, for st.set_page_config(page_icon=...) — an absolute path so
+#: it resolves no matter which directory Streamlit was started from.
+LOGO_ICON_PATH = str(_ASSETS / "logo.png")
+
+
+@functools.lru_cache(maxsize=None)
+def _logo_data_uri(filename: str) -> str:
+    """Base64 data URI for an asset, cached per file."""
+    raw = (_ASSETS / filename).read_bytes()
+    return "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def logo_img(height: int = 38, variant: str = "mark") -> str:
     """
-    if ink == "print":
-        ring, letters, field = "#8A5E12", "#7A4E0A", "#ffffff"
-        sprig = "#6E7A3A"
-    else:
-        ring, letters, field = f"url(#spRing{uid})", f"url(#spRing{uid})", f"url(#spField{uid})"
-        sprig = "#8AB884"
-    return f"""
-<svg viewBox="0 0 64 64" width="{size}" height="{size}" xmlns="http://www.w3.org/2000/svg"
-     role="img" aria-label="S P Spices">
-  <defs>
-    <linearGradient id="spRing{uid}" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f6e3b0"/>
-      <stop offset="0.45" stop-color="#e8c97e"/>
-      <stop offset="1" stop-color="#b08a3c"/>
-    </linearGradient>
-    <radialGradient id="spField{uid}" cx="34%" cy="28%" r="78%">
-      <stop offset="0" stop-color="#2f2917"/>
-      <stop offset="1" stop-color="#14100a"/>
-    </radialGradient>
-  </defs>
-  <circle cx="32" cy="32" r="29.5" fill="{field}" stroke="{ring}" stroke-width="2"/>
-  <circle cx="32" cy="32" r="25" fill="none" stroke="{ring}" stroke-width="0.6" opacity="0.45"/>
-  <path d="M32 9.4c2.9 1.1 4.3 2.9 4.3 5s-1.4 3.9-4.3 5c-2.9-1.1-4.3-2.9-4.3-5s1.4-3.9 4.3-5z"
-        fill="{sprig}" opacity="0.9"/>
-  <path d="M32 11.6v7.2" stroke="{field if ink == 'print' else '#14100a'}"
-        stroke-width="0.9" opacity="0.55"/>
-  <text x="32" y="43.5" text-anchor="middle"
-        font-family="'Playfair Display',Georgia,'Times New Roman',serif"
-        font-size="25" font-weight="700" letter-spacing="0.5" fill="{letters}">SP</text>
-</svg>
-""".strip()
+    <img> tag for the S P Spices logo, inlined as a data URI.
+
+    Streamlit cannot serve arbitrary local files to st.markdown(), and the
+    printed settlement report is opened as a standalone document, so the
+    bytes have to travel with the markup.
+
+    variant  "mark" = the SP emblem (reads on dark and on white paper)
+             "full" = emblem plus the SP SPICES wordmark (dark backgrounds
+                      only; the wordmark is cream)
+    """
+    filename = {"mark": "logo-mark.png", "full": "logo-full.png"}[variant]
+    return (f'<img src="{_logo_data_uri(filename)}" alt="S P Spices" '
+            f'style="height:{height}px;width:auto;display:block" />')
 
 
 BRAND_BAR_HTML = f"""
 <div class="brand-bar">
-  <div class="brand-icon">{logo_svg(38, "bar")}</div>
+  <div class="brand-icon">{logo_img(34)}</div>
   <div>
     <div class="brand-name">S P Spices</div>
     <div class="brand-sub">Business Management Diary</div>
