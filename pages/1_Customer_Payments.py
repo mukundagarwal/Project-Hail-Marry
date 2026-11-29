@@ -781,7 +781,7 @@ tfoot tr td{{font-weight:700;background:#e8e8e8;border-top:2px solid #333;font-s
 </style></head><body>
 <div class="header">
   <div style="display:flex;gap:10px;align-items:flex-start">
-    <div>{logo_img(38)}</div>
+    <div>{logo_img(44)}</div>
     <div><h1>S P Spices</h1>
        <div style="font-size:14px;font-weight:600;margin-top:4px">Batch Settlement Report</div>
        <div style="font-size:12px;color:#555;margin-top:2px">Broker: <strong>{h(bname)}</strong></div></div></div>

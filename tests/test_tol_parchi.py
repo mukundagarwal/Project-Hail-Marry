@@ -1,0 +1,341 @@
+"""
+Tol Parchi: totals, remembered rates, the optional customer name, and the
+end-of-day posting that turns drafts into bills and moves stock.
+"""
+from datetime import date
+
+import pytest
+
+from utils.tol_parchi import (
+    PARCHI_STOCK_LOCATION,
+    STATUS_DRAFT,
+    STATUS_POSTED,
+    check_stock_for_day,
+    day_parchis,
+    day_summary,
+    delete_parchi,
+    last_rate_for_good,
+    parchi_line_total,
+    parchi_totals,
+    post_day,
+    resolve_customer_name,
+    save_parchi,
+    unpost_parchi,
+    update_parchi,
+)
+
+TODAY = date(2026, 11, 29)
+
+
+@pytest.fixture
+def broker(db):
+    db.execute("INSERT INTO brokers (broker_name) VALUES ('Ajay Barabanki')")
+    return db.execute(
+        "SELECT broker_id FROM brokers WHERE broker_name='Ajay Barabanki'"
+    ).fetchone()["broker_id"]
+
+
+@pytest.fixture
+def stocked(db):
+    """Put 50 bags / 1000 kg of Fadcha at Shop, on top of the seeded register."""
+    row = db.execute("SELECT good_id FROM stock_goods "
+                     "WHERE good_name='Fadcha'").fetchone()
+    if row:
+        gid = row["good_id"]
+    else:
+        cid = db.execute("SELECT category_id FROM stock_categories "
+                         "WHERE category_name='Arecanut'").fetchone()["category_id"]
+        db.execute("INSERT INTO stock_goods (category_id, good_name) "
+                   "VALUES (?, 'Fadcha')", (cid,))
+        gid = db.execute("SELECT good_id FROM stock_goods "
+                         "WHERE good_name='Fadcha'").fetchone()["good_id"]
+
+    db.execute("INSERT INTO stock_levels (good_id, location, batch_label, "
+               "bags, quantity_kg) VALUES (?, ?, '', 50, 1000) "
+               "ON CONFLICT (good_id, location, batch_label) "
+               "DO UPDATE SET bags=50, quantity_kg=1000",
+               (gid, PARCHI_STOCK_LOCATION))
+    return gid
+
+
+def _shop_stock(db):
+    """Fadcha's bags and kg at Shop."""
+    return db.execute(
+        "SELECT sl.bags, sl.quantity_kg FROM stock_levels sl "
+        "  JOIN stock_goods sg ON sg.good_id = sl.good_id "
+        " WHERE sg.good_name='Fadcha' AND sl.location=? AND sl.batch_label=''",
+        (PARCHI_STOCK_LOCATION,)).fetchone()
+
+
+def _line(goods="Fadcha", bags=10, bag_rate=20, kg=400, rate=100):
+    return {"goods": goods, "bags": bags, "bag_rate": bag_rate,
+            "quantity_kg": kg, "rate": rate}
+
+
+# ── money ────────────────────────────────────────────────────────────
+
+
+def test_line_total_adds_bag_charge_to_weight_value():
+    # 10 bags x 20 = 200, plus 400 kg x 100 = 40,000
+    assert parchi_line_total(10, 20, 400, 100) == 40200.0
+
+
+def test_line_total_handles_blank_fields():
+    assert parchi_line_total(None, None, 100, 50) == 5000.0
+    assert parchi_line_total(0, 0, 0, 0) == 0.0
+
+
+def test_totals_include_majduri_and_bardana():
+    t = parchi_totals([_line(), _line(bags=5, kg=100, rate=50)],
+                      majduri=400, bardana=380)
+    assert t["goods"] == 40200.0 + 5100.0
+    assert t["majduri"] == 400
+    assert t["bardana"] == 380
+    assert t["total"] == t["goods"] + 780
+    assert t["bags"] == 15
+    assert t["kg"] == 500
+
+
+def test_totals_of_an_empty_parchi_are_zero():
+    t = parchi_totals([], majduri=0, bardana=0)
+    assert t["goods"] == 0 and t["total"] == 0
+
+
+# ── optional customer name ───────────────────────────────────────────
+
+
+def test_blank_customer_falls_back_to_broker():
+    assert resolve_customer_name("", "Ajay Barabanki") == "Ajay Barabanki"
+    assert resolve_customer_name("   ", "Ajay Barabanki") == "Ajay Barabanki"
+    assert resolve_customer_name(None, "Ajay Barabanki") == "Ajay Barabanki"
+
+
+def test_given_customer_name_is_kept():
+    assert resolve_customer_name("Ramesh Traders", "Ajay") == "Ramesh Traders"
+
+
+def test_posting_uses_broker_name_when_customer_blank(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "", [_line()])
+    post_day(db, TODAY)
+    row = db.execute("SELECT customer_name FROM customer_transactions").fetchone()
+    assert row["customer_name"] == "Ajay Barabanki"
+
+
+# ── remembered rates ─────────────────────────────────────────────────
+
+
+def test_last_rate_is_empty_for_an_unseen_good(db):
+    assert last_rate_for_good(db, "Fadcha") == {}
+
+
+def test_last_rate_returns_the_most_recent_entry(db, broker):
+    save_parchi(db, date(2026, 11, 27), broker, "A",
+                [_line(bag_rate=18, rate=95)])
+    save_parchi(db, date(2026, 11, 28), broker, "B",
+                [_line(bag_rate=20, rate=118)])
+    assert last_rate_for_good(db, "Fadcha") == {"bag_rate": 20.0, "rate": 118.0}
+
+
+def test_last_rate_is_per_good(db, broker):
+    save_parchi(db, TODAY, broker, "A",
+                [_line(goods="Fadcha", rate=100), _line(goods="Chura", rate=268)])
+    assert last_rate_for_good(db, "Chura")["rate"] == 268.0
+    assert last_rate_for_good(db, "Fadcha")["rate"] == 100.0
+
+
+# ── the day sheet ────────────────────────────────────────────────────
+
+
+def test_parchis_are_grouped_by_their_own_day(db, broker):
+    save_parchi(db, TODAY, broker, "A", [_line()])
+    save_parchi(db, TODAY, broker, "B", [_line()])
+    save_parchi(db, date(2026, 11, 28), broker, "C", [_line()])
+    assert len(day_parchis(db, TODAY)) == 2
+    assert len(day_parchis(db, date(2026, 11, 28))) == 1
+
+
+def test_a_new_parchi_starts_as_draft(db, broker):
+    save_parchi(db, TODAY, broker, "A", [_line()])
+    assert day_parchis(db, TODAY)[0]["status"] == STATUS_DRAFT
+
+
+def test_day_summary_adds_up_every_parchi(db, broker):
+    save_parchi(db, TODAY, broker, "A", [_line()], majduri=400, bardana=380)
+    save_parchi(db, TODAY, broker, "B", [_line()], majduri=100, bardana=20)
+    s = day_summary(day_parchis(db, TODAY))
+    assert s["count"] == 2 and s["drafts"] == 2
+    assert s["majduri"] == 500 and s["bardana"] == 400
+    assert s["total"] == s["goods"] + 900
+
+
+def test_saving_a_parchi_without_lines_is_refused(db, broker):
+    with pytest.raises(ValueError):
+        save_parchi(db, TODAY, broker, "A", [])
+
+
+# ── posting the day ──────────────────────────────────────────────────
+
+
+def test_nothing_reaches_bills_or_stock_before_posting(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line()])
+    assert db.execute("SELECT COUNT(*) AS n FROM customer_transactions"
+                      ).fetchone()["n"] == 0
+    assert _shop_stock(db)["bags"] == 50
+
+
+def test_posting_creates_one_bill_per_parchi(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line()], majduri=400, bardana=380)
+    save_parchi(db, TODAY, broker, "Shyam", [_line(bags=5, kg=100)])
+    result = post_day(db, TODAY)
+    assert result["posted"] == 2
+    assert db.execute("SELECT COUNT(*) AS n FROM customer_transactions"
+                      ).fetchone()["n"] == 2
+
+
+def test_the_bill_total_includes_majduri_and_bardana(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line()], majduri=400, bardana=380)
+    post_day(db, TODAY)
+    total = db.execute("SELECT total_amount FROM customer_transactions"
+                       ).fetchone()["total_amount"]
+    assert total == 40200.0 + 400 + 380
+
+
+def test_posting_deducts_stock_from_shop(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line(bags=10, kg=400)])
+    post_day(db, TODAY)
+    row = _shop_stock(db)
+    assert row["bags"] == 40
+    assert row["quantity_kg"] == 600
+
+
+def test_posting_marks_parchis_posted_and_links_the_bill(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line()])
+    post_day(db, TODAY)
+    p = day_parchis(db, TODAY)[0]
+    assert p["status"] == STATUS_POSTED
+    assert p["transaction_id"] is not None
+    assert p["posted_at"]
+
+
+def test_posting_twice_does_not_duplicate_bills(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line()])
+    post_day(db, TODAY)
+    second = post_day(db, TODAY)
+    assert second["posted"] == 0
+    assert db.execute("SELECT COUNT(*) AS n FROM customer_transactions"
+                      ).fetchone()["n"] == 1
+
+
+def test_posting_leaves_other_days_alone(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Today", [_line()])
+    save_parchi(db, date(2026, 11, 28), broker, "Yesterday", [_line()])
+    post_day(db, TODAY)
+    assert day_parchis(db, date(2026, 11, 28))[0]["status"] == STATUS_DRAFT
+
+
+def test_posted_bill_carries_the_goods_lines(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh",
+                [_line(goods="Fadcha"), _line(goods="Fadcha", bags=2, kg=60)])
+    post_day(db, TODAY)
+    rows = db.execute("SELECT type_of_goods, bags, bag_rate, quantity, rate, "
+                      "collection_point FROM transaction_items").fetchall()
+    assert len(rows) == 2
+    assert all(r["collection_point"] == PARCHI_STOCK_LOCATION for r in rows)
+    assert rows[0]["bag_rate"] == 20
+
+
+# ── short stock ──────────────────────────────────────────────────────
+
+
+def test_stock_check_is_quiet_when_there_is_enough(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line(bags=10, kg=400)])
+    assert check_stock_for_day(db, TODAY) == []
+
+
+def test_stock_check_reports_what_is_short(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line(bags=10, kg=1500)])
+    short = check_stock_for_day(db, TODAY)
+    assert len(short) == 1
+    assert short[0]["goods"] == "Fadcha"
+    assert short[0]["needed_kg"] == 1500 and short[0]["have_kg"] == 1000
+
+
+def test_stock_check_adds_up_the_whole_day(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "A", [_line(bags=30, kg=600)])
+    save_parchi(db, TODAY, broker, "B", [_line(bags=30, kg=600)])
+    short = check_stock_for_day(db, TODAY)
+    assert short and short[0]["needed_bags"] == 60
+
+
+def test_stock_check_flags_a_good_missing_from_the_register(db, broker):
+    save_parchi(db, TODAY, broker, "A", [_line(goods="Unknown Good")])
+    short = check_stock_for_day(db, TODAY)
+    assert short and short[0]["missing"] is True
+
+
+def test_stock_check_ignores_already_posted_parchis(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "A", [_line(bags=10, kg=400)])
+    post_day(db, TODAY)
+    assert check_stock_for_day(db, TODAY) == []
+
+
+# ── editing after posting ────────────────────────────────────────────
+
+
+def test_unposting_restores_stock_and_removes_the_bill(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line(bags=10, kg=400)])
+    post_day(db, TODAY)
+    pid = day_parchis(db, TODAY)[0]["parchi_id"]
+
+    unpost_parchi(db, pid)
+
+    row = _shop_stock(db)
+    assert row["bags"] == 50 and row["quantity_kg"] == 1000
+    assert db.execute("SELECT COUNT(*) AS n FROM customer_transactions"
+                      ).fetchone()["n"] == 0
+    p = day_parchis(db, TODAY)[0]
+    assert p["status"] == STATUS_DRAFT and p["transaction_id"] is None
+
+
+def test_editing_a_posted_parchi_reverses_then_redrafts(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line(bags=10, kg=400)])
+    post_day(db, TODAY)
+    pid = day_parchis(db, TODAY)[0]["parchi_id"]
+
+    update_parchi(db, pid, broker, "Ramesh", [_line(bags=4, kg=100)],
+                  majduri=50, bardana=25)
+
+    p = day_parchis(db, TODAY)[0]
+    assert p["status"] == STATUS_DRAFT
+    assert db.execute("SELECT COUNT(*) AS n FROM customer_transactions"
+                      ).fetchone()["n"] == 0
+    row = _shop_stock(db)
+    assert row["bags"] == 50 and row["quantity_kg"] == 1000
+    assert len(p["items"]) == 1 and p["items"][0]["bags"] == 4
+
+    post_day(db, TODAY)
+    row = _shop_stock(db)
+    assert row["bags"] == 46 and row["quantity_kg"] == 900
+
+
+def test_editing_a_draft_does_not_touch_stock(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line()])
+    pid = day_parchis(db, TODAY)[0]["parchi_id"]
+    update_parchi(db, pid, broker, "Ramesh", [_line(bags=1, kg=10)])
+    assert _shop_stock(db)["bags"] == 50
+
+
+def test_deleting_a_posted_parchi_undoes_everything(db, broker, stocked):
+    save_parchi(db, TODAY, broker, "Ramesh", [_line(bags=10, kg=400)])
+    post_day(db, TODAY)
+    pid = day_parchis(db, TODAY)[0]["parchi_id"]
+
+    delete_parchi(db, pid)
+
+    assert day_parchis(db, TODAY) == []
+    row = _shop_stock(db)
+    assert row["bags"] == 50 and row["quantity_kg"] == 1000
+    assert db.execute("SELECT COUNT(*) AS n FROM customer_transactions"
+                      ).fetchone()["n"] == 0
+    assert db.execute("SELECT COUNT(*) AS n FROM tol_parchi_items"
+                      ).fetchone()["n"] == 0

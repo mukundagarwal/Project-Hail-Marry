@@ -525,7 +525,22 @@ def _sqlite_ddl(conn):
             interest_amount   REAL NOT NULL DEFAULT 0,
             bill_sent         REAL,
             grace_days        INTEGER DEFAULT 35,
-            notes             TEXT DEFAULT ''
+            notes             TEXT DEFAULT '',
+            type_of_goods     TEXT DEFAULT '',
+            bags              REAL DEFAULT 0,
+            quantity          REAL DEFAULT 0,
+            rate              REAL DEFAULT 0,
+            payment_method    TEXT DEFAULT '',
+            interest_rate     REAL DEFAULT 0,
+            interest_rate_pct REAL DEFAULT 0,
+            brokerage_amount  REAL DEFAULT 0,
+            discount_amount   REAL DEFAULT 0,
+            settlement_date   TEXT,
+            days_overdue      INTEGER DEFAULT 0,
+            cheque_number     TEXT DEFAULT '',
+            cheque_date       TEXT DEFAULT '',
+            deposit_firm      TEXT DEFAULT '',
+            created_at        TEXT
         )""",
         """CREATE TABLE IF NOT EXISTS payments (
             payment_id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -649,6 +664,30 @@ def _sqlite_ddl(conn):
             collection_point TEXT DEFAULT '',
             line_total       REAL DEFAULT 0
         )""",
+        """CREATE TABLE IF NOT EXISTS tol_parchi (
+            parchi_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+            parchi_date    TEXT NOT NULL,
+            broker_id      INTEGER NOT NULL REFERENCES brokers(broker_id),
+            customer_name  TEXT NOT NULL DEFAULT '',
+            majduri        REAL NOT NULL DEFAULT 0,
+            bardana        REAL NOT NULL DEFAULT 0,
+            notes          TEXT,
+            status         TEXT NOT NULL DEFAULT 'Draft',
+            transaction_id INTEGER REFERENCES customer_transactions(transaction_id),
+            posted_at      TEXT,
+            created_at     TEXT,
+            CHECK (status IN ('Draft', 'Posted'))
+        )""",
+        """CREATE TABLE IF NOT EXISTS tol_parchi_items (
+            item_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+            parchi_id   INTEGER NOT NULL REFERENCES tol_parchi(parchi_id),
+            goods       TEXT NOT NULL DEFAULT '',
+            bags        REAL NOT NULL DEFAULT 0,
+            bag_rate    REAL NOT NULL DEFAULT 0,
+            quantity_kg REAL NOT NULL DEFAULT 0,
+            rate        REAL NOT NULL DEFAULT 0,
+            line_total  REAL NOT NULL DEFAULT 0
+        )""",
         """CREATE TABLE IF NOT EXISTS stock_history (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,
             recorded_at   TEXT NOT NULL,
@@ -736,6 +775,14 @@ def _sqlite_ddl(conn):
         CREATE INDEX IF NOT EXISTS idx_vendor_entries_vendor
         ON vendor_entries (vendor_id)
     """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_tol_parchi_date
+        ON tol_parchi (parchi_date)
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_tol_parchi_items_parchi
+        ON tol_parchi_items (parchi_id)
+    """)
     conn.commit()
 
 
@@ -769,6 +816,39 @@ def ensure_schema(conn=None):
         # SQLite (tests): create tables since Supabase DDL isn't available
         if _is_sqlite:
             _sqlite_ddl(conn)
+
+        # ── Tol Parchi tables (PostgreSQL) ──
+        if not _is_sqlite:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS tol_parchi (
+                    parchi_id      SERIAL PRIMARY KEY,
+                    parchi_date    TEXT NOT NULL,
+                    broker_id      INTEGER NOT NULL REFERENCES brokers(broker_id),
+                    customer_name  TEXT NOT NULL DEFAULT '',
+                    majduri        DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    bardana        DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    notes          TEXT,
+                    status         TEXT NOT NULL DEFAULT 'Draft',
+                    transaction_id INTEGER REFERENCES customer_transactions(transaction_id),
+                    posted_at      TEXT,
+                    created_at     TEXT,
+                    CHECK (status IN ('Draft', 'Posted'))
+                )""")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS tol_parchi_items (
+                    item_id     SERIAL PRIMARY KEY,
+                    parchi_id   INTEGER NOT NULL REFERENCES tol_parchi(parchi_id),
+                    goods       TEXT NOT NULL DEFAULT '',
+                    bags        DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    bag_rate    DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    quantity_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    rate        DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    line_total  DOUBLE PRECISION NOT NULL DEFAULT 0
+                )""")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_tol_parchi_date "
+                         "ON tol_parchi (parchi_date)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_tol_parchi_items_parchi "
+                         "ON tol_parchi_items (parchi_id)")
 
         # ── Migration: batch columns on stock_levels (PostgreSQL) ──
         if not _is_sqlite:

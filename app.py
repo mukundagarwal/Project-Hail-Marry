@@ -63,3 +63,11 @@ with r2c1:
                 unsafe_allow_html=True)
     if st.button("Open →", key="go_passbook", use_container_width=True):
         st.switch_page("pages/4_Passbook.py")
+
+with r2c2:
+    st.markdown('<div class="nav-card"><div class="card-num">05</div>'
+                '<div class="card-icon">⚖️</div><div class="card-label">Tol Parchi</div>'
+                '<div class="card-desc">Daily weighing slips, one sheet per day</div></div>',
+                unsafe_allow_html=True)
+    if st.button("Open →", key="go_parchi", use_container_width=True):
+        st.switch_page("pages/5_Tol_Parchi.py")

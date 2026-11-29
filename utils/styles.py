@@ -165,7 +165,7 @@ def logo_img(height: int = 38, variant: str = "mark") -> str:
 
 BRAND_BAR_HTML = f"""
 <div class="brand-bar">
-  <div class="brand-icon">{logo_img(34)}</div>
+  <div class="brand-icon">{logo_img(42)}</div>
   <div>
     <div class="brand-name">S P Spices</div>
     <div class="brand-sub">Business Management Diary</div>
