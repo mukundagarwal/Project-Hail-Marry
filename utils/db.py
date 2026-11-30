@@ -672,6 +672,8 @@ def _sqlite_ddl(conn):
             majduri        REAL NOT NULL DEFAULT 0,
             notes          TEXT,
             status         TEXT NOT NULL DEFAULT 'Draft',
+            bill_made      INTEGER NOT NULL DEFAULT 0,
+            goods_delivered INTEGER NOT NULL DEFAULT 0,
             transaction_id INTEGER REFERENCES customer_transactions(transaction_id),
             posted_at      TEXT,
             created_at     TEXT,
@@ -827,6 +829,8 @@ def ensure_schema(conn=None):
                     majduri        DOUBLE PRECISION NOT NULL DEFAULT 0,
                     notes          TEXT,
                     status         TEXT NOT NULL DEFAULT 'Draft',
+                    bill_made      BOOLEAN NOT NULL DEFAULT FALSE,
+                    goods_delivered BOOLEAN NOT NULL DEFAULT FALSE,
                     transaction_id INTEGER REFERENCES customer_transactions(transaction_id),
                     posted_at      TEXT,
                     created_at     TEXT,
@@ -846,6 +850,13 @@ def ensure_schema(conn=None):
             # bardana became a derived figure (bags x price per bag), so the
             # stored column is gone; drop it where an earlier build made it.
             conn.execute("ALTER TABLE tol_parchi DROP COLUMN IF EXISTS bardana")
+            for _tp in [
+                "ALTER TABLE tol_parchi ADD COLUMN IF NOT EXISTS "
+                "bill_made BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE tol_parchi ADD COLUMN IF NOT EXISTS "
+                "goods_delivered BOOLEAN NOT NULL DEFAULT FALSE",
+            ]:
+                conn.execute(_tp)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tol_parchi_date "
                          "ON tol_parchi (parchi_date)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tol_parchi_items_parchi "

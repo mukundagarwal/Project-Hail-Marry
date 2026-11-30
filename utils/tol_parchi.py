@@ -229,6 +229,24 @@ def update_parchi(conn, parchi_id: int, broker_id: int, customer_name: str,
     _insert_items(conn, parchi_id, items)
 
 
+def set_parchi_flag(conn, parchi_id: int, flag: str, value: bool) -> None:
+    """
+    Tick or untick one of the two follow-up markers on a parchi.
+
+    bill_made        the accountant has written the bill for this purchase
+    goods_delivered  the goods have physically left the shop
+
+    Both are just records of what has happened; neither affects the money, the
+    bill or stock. Does NOT commit.
+    """
+    if flag not in ("bill_made", "goods_delivered"):
+        raise ValueError(f"Unknown parchi flag: {flag}")
+    ph = _db_ph(conn)
+    conn.execute(
+        f"UPDATE tol_parchi SET {flag} = {ph} WHERE parchi_id = {ph}",
+        (bool(value), parchi_id))
+
+
 def delete_parchi(conn, parchi_id: int) -> None:
     """Remove a parchi, undoing its bill and stock movement first if posted."""
     ph = _db_ph(conn)
@@ -371,6 +389,15 @@ def unpost_parchi(conn, parchi_id: int) -> None:
         (parchi_id,)).fetchone()
     txn_id = row["transaction_id"] if row else None
 
+    # Let go of the bill BEFORE deleting it. tol_parchi.transaction_id is a
+    # foreign key, and PostgreSQL checks it the moment the row is deleted, so
+    # clearing the reference afterwards fails with
+    # "violates foreign key constraint tol_parchi_transaction_id_fkey".
+    conn.execute(
+        f"UPDATE tol_parchi SET status = {ph}, transaction_id = NULL, "
+        f"posted_at = NULL WHERE parchi_id = {ph}",
+        (STATUS_DRAFT, parchi_id))
+
     if txn_id:
         reverse_stock_for_bill_delete(conn, txn_id)
         conn.execute(f"DELETE FROM payments WHERE transaction_id = {ph}", (txn_id,))
@@ -378,8 +405,3 @@ def unpost_parchi(conn, parchi_id: int) -> None:
                      (txn_id,))
         conn.execute(f"DELETE FROM customer_transactions WHERE transaction_id = {ph}",
                      (txn_id,))
-
-    conn.execute(
-        f"UPDATE tol_parchi SET status = {ph}, transaction_id = NULL, "
-        f"posted_at = NULL WHERE parchi_id = {ph}",
-        (STATUS_DRAFT, parchi_id))

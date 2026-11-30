@@ -20,6 +20,7 @@ from utils.tol_parchi import (
     post_day,
     resolve_customer_name,
     save_parchi,
+    set_parchi_flag,
     unpost_parchi,
     update_parchi,
 )
@@ -356,3 +357,95 @@ def test_deleting_a_posted_parchi_undoes_everything(db, broker, stocked):
                       ).fetchone()["n"] == 0
     assert db.execute("SELECT COUNT(*) AS n FROM tol_parchi_items"
                       ).fetchone()["n"] == 0
+
+
+# ── foreign keys enforced ────────────────────────────────────────────
+#
+# SQLite leaves foreign keys off by default, PostgreSQL always enforces them.
+# That gap let a real bug ship: unpost deleted the bill while tol_parchi still
+# pointed at it, which Neon rejected with
+# "violates foreign key constraint tol_parchi_transaction_id_fkey".
+# These tests turn enforcement on so the ordering is pinned.
+
+
+@pytest.fixture
+def strict_db(db):
+    db.execute("PRAGMA foreign_keys = ON")
+    yield db
+    db.execute("PRAGMA foreign_keys = OFF")
+
+
+def test_unposting_releases_the_bill_before_deleting_it(strict_db, broker, stocked):
+    save_parchi(strict_db, TODAY, broker, "Ramesh", [_line()])
+    post_day(strict_db, TODAY)
+    pid = day_parchis(strict_db, TODAY)[0]["parchi_id"]
+
+    unpost_parchi(strict_db, pid)
+
+    assert day_parchis(strict_db, TODAY)[0]["transaction_id"] is None
+    assert strict_db.execute("SELECT COUNT(*) AS n FROM customer_transactions"
+                             ).fetchone()["n"] == 0
+
+
+def test_editing_a_posted_parchi_survives_foreign_keys(strict_db, broker, stocked):
+    save_parchi(strict_db, TODAY, broker, "Ramesh", [_line()])
+    post_day(strict_db, TODAY)
+    pid = day_parchis(strict_db, TODAY)[0]["parchi_id"]
+
+    update_parchi(strict_db, pid, broker, "Ramesh", [_line(bags=4, kg=100)],
+                  majduri=50)
+
+    p = day_parchis(strict_db, TODAY)[0]
+    assert p["status"] == STATUS_DRAFT and p["transaction_id"] is None
+
+
+def test_deleting_a_posted_parchi_survives_foreign_keys(strict_db, broker, stocked):
+    save_parchi(strict_db, TODAY, broker, "Ramesh", [_line()])
+    post_day(strict_db, TODAY)
+    pid = day_parchis(strict_db, TODAY)[0]["parchi_id"]
+
+    delete_parchi(strict_db, pid)
+
+    assert day_parchis(strict_db, TODAY) == []
+    assert strict_db.execute("SELECT COUNT(*) AS n FROM customer_transactions"
+                             ).fetchone()["n"] == 0
+
+
+# ── follow-up markers ────────────────────────────────────────────────
+
+
+def test_a_new_parchi_has_neither_marker_ticked(db, broker):
+    save_parchi(db, TODAY, broker, "A", [_line()])
+    p = day_parchis(db, TODAY)[0]
+    assert not p["bill_made"]
+    assert not p["goods_delivered"]
+
+
+def test_markers_tick_and_untick(db, broker):
+    save_parchi(db, TODAY, broker, "A", [_line()])
+    pid = day_parchis(db, TODAY)[0]["parchi_id"]
+
+    set_parchi_flag(db, pid, "bill_made", True)
+    set_parchi_flag(db, pid, "goods_delivered", True)
+    p = day_parchis(db, TODAY)[0]
+    assert p["bill_made"] and p["goods_delivered"]
+
+    set_parchi_flag(db, pid, "bill_made", False)
+    p = day_parchis(db, TODAY)[0]
+    assert not p["bill_made"]
+    assert p["goods_delivered"]          # the other one is untouched
+
+
+def test_an_unknown_marker_is_refused(db, broker):
+    save_parchi(db, TODAY, broker, "A", [_line()])
+    pid = day_parchis(db, TODAY)[0]["parchi_id"]
+    with pytest.raises(ValueError):
+        set_parchi_flag(db, pid, "paid_in_full", True)
+
+
+def test_markers_do_not_change_the_money(db, broker):
+    save_parchi(db, TODAY, broker, "A", [_line()], majduri=400)
+    pid = day_parchis(db, TODAY)[0]["parchi_id"]
+    before = day_parchis(db, TODAY)[0]["totals"]
+    set_parchi_flag(db, pid, "bill_made", True)
+    assert day_parchis(db, TODAY)[0]["totals"] == before

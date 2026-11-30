@@ -21,7 +21,8 @@ from utils.tol_parchi import (
     PARCHI_STOCK_LOCATION, STATUS_DRAFT, STATUS_POSTED,
     check_stock_for_day, day_parchis, day_summary, delete_parchi,
     last_rate_for_good, parchi_line_total, parchi_totals,
-    post_day, resolve_customer_name, save_parchi, update_parchi)
+    post_day, resolve_customer_name, save_parchi, set_parchi_flag,
+    update_parchi)
 
 st.set_page_config(
     page_title="Tol Parchi – S P Spices",
@@ -80,6 +81,9 @@ def _reset_form():
 
 def render_day():
     d = st.session_state.tp_date
+
+    if st.button("← Dashboard", key="tp_home"):
+        st.switch_page("app.py")
 
     st.markdown('<div class="page-title">Tol Parchi</div>', unsafe_allow_html=True)
     st.markdown('<div class="page-sub">Daily weighing register</div>',
@@ -217,6 +221,22 @@ def _render_parchi(p: dict):
                 f'color:#e8c97e">{fmt_inr(t["total"])}</div></div></div>',
                 unsafe_allow_html=True)
 
+        f1, f2, _fsp = st.columns([1.4, 1.6, 4])
+        with f1:
+            _bill_on = bool(p["bill_made"])
+            if st.button(("✓ Bill made" if _bill_on else "Bill made"),
+                         key=f"tp_bm_{p['parchi_id']}", use_container_width=True,
+                         type=("primary" if _bill_on else "secondary"),
+                         help="Tick once the bill has been written"):
+                _toggle_flag(p["parchi_id"], "bill_made", not _bill_on)
+        with f2:
+            _del_on = bool(p["goods_delivered"])
+            if st.button(("✓ Goods delivered" if _del_on else "Goods delivered"),
+                         key=f"tp_gd_{p['parchi_id']}", use_container_width=True,
+                         type=("primary" if _del_on else "secondary"),
+                         help="Tick once the goods have left the shop"):
+                _toggle_flag(p["parchi_id"], "goods_delivered", not _del_on)
+
         b1, b2, b3, _sp = st.columns([1, 1, 1, 4])
         with b1:
             if st.button("Edit", key=f"tp_e_{p['parchi_id']}",
@@ -263,6 +283,20 @@ def _render_parchi(p: dict):
             if st.button("Close", key=f"tp_pc_{p['parchi_id']}"):
                 st.session_state.pop(f"tp_show_print_{p['parchi_id']}", None)
                 st.rerun()
+
+
+def _toggle_flag(parchi_id: int, flag: str, value: bool):
+    """Tick or untick one of the follow-up markers and redraw."""
+    conn = get_conn()
+    try:
+        with conn:
+            set_parchi_flag(conn, parchi_id, flag, value)
+        st.rerun()
+    except Exception as e:
+        conn.rollback()
+        st.error(f"Could not update: {e}")
+    finally:
+        conn.close()
 
 
 def _render_post_bar(d: date, summary: dict):
@@ -448,7 +482,7 @@ def render_form():
         for n, it in enumerate(st.session_state.tp_items):
             lt = parchi_line_total(it["bags"], it["bag_rate"],
                                    it["quantity_kg"], it["rate"])
-            g1, g2, g3 = st.columns([4, 2, 0.8])
+            g1, g2, g3, g4 = st.columns([4, 2, 0.8, 0.8])
             with g1:
                 st.markdown(
                     f'<div style="{_CELL}">{h(it["goods"])} &nbsp;·&nbsp; '
@@ -460,7 +494,17 @@ def render_form():
                             f'color:#e8c97e">{fmt_inr(lt)}</div>',
                             unsafe_allow_html=True)
             with g3:
-                if st.button("✕", key=f"tp_rm_{n}", use_container_width=True):
+                if st.button("✎", key=f"tp_ed_{n}", use_container_width=True,
+                             help="Edit this line"):
+                    # Lift the line back into the entry fields and drop it from
+                    # the list, so pressing "Add line" puts the edited version
+                    # back in place of the old one.
+                    st.session_state.tp_items.pop(n)
+                    st.session_state["_tp_edit_line"] = it
+                    st.rerun()
+            with g4:
+                if st.button("✕", key=f"tp_rm_{n}", use_container_width=True,
+                             help="Remove this line"):
                     st.session_state.tp_items.pop(n)
                     st.rerun()
     else:
@@ -470,6 +514,18 @@ def render_form():
     if not goods_list:
         st.error("No goods found in the Stock Register.")
         return
+
+    # A line sent back for editing pre-fills the fields with its own figures,
+    # and must not be overwritten by the remembered-rate defaults below.
+    _editing_line = st.session_state.pop("_tp_edit_line", None)
+    if _editing_line:
+        if _editing_line["goods"] in goods_list:
+            st.session_state["tp_goods"] = _editing_line["goods"]
+        st.session_state["tp_bags"] = f'{_editing_line["bags"]:g}'
+        st.session_state["tp_bagrate"] = f'{_editing_line["bag_rate"]:g}'
+        st.session_state["tp_kg"] = f'{_editing_line["quantity_kg"]:g}'
+        st.session_state["tp_rate"] = f'{_editing_line["rate"]:g}'
+        st.session_state["_tp_prev_goods"] = _editing_line["goods"]
 
     sel_goods = st.selectbox("Goods", goods_list, key="tp_goods")
 
@@ -496,7 +552,10 @@ def render_form():
     with f4:
         rate_s = st.text_input("Rate (₹/Kg)", placeholder="0", key="tp_rate")
 
-    if remembered:
+    if _editing_line:
+        st.caption("Editing that line — change what you need and press "
+                   "**Add line** to put it back.")
+    elif remembered:
         st.caption(f"Filled in from the last **{sel_goods}** parchi — "
                    f"₹{remembered['bag_rate']:g}/bag and ₹{remembered['rate']:g}/kg. "
                    f"Change them if today differs.")
