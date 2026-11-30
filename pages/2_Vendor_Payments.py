@@ -25,6 +25,7 @@ from utils.db import (
 from utils.styles import APP_CSS, BRAND_BAR_HTML
 from utils.formatters import fmt_inr, fmt_date, h, parse_slash_amount
 from utils.auth import require_login, render_logout_button
+from utils.live_sync import render_live_sync
 from utils.passbook_helpers import clear_passbook_cache
 
 # ── Page config ─────────────────────────────────────────────────
@@ -1278,3 +1279,6 @@ elif st.session_state.vp_page == "ub":
         _render_entries(df_ub, conn=conn, show_ledger_col=False)
     finally:
         conn.close()
+
+# Keep this screen in step with the other computer (see utils/live_sync).
+render_live_sync()

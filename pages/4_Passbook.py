@@ -35,6 +35,7 @@ from utils.passbook_helpers import (
     allocate_to_customer, _unlink_allocation,
 )
 from utils.auth import require_login, render_logout_button
+from utils.live_sync import render_live_sync
 
 st.set_page_config(
     page_title="Passbook – S P Spices",
@@ -1608,3 +1609,6 @@ elif st.session_state.pb_view == "cash":
 
     finally:
         conn.close()
+
+# Keep this screen in step with the other computer (see utils/live_sync).
+render_live_sync()

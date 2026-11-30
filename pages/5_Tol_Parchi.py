@@ -17,6 +17,7 @@ from utils.db import (
 from utils.styles import APP_CSS, BRAND_BAR_HTML, logo_img
 from utils.formatters import fmt_inr, fmt_date, h, parse_slash_amount
 from utils.auth import require_login, render_logout_button
+from utils.live_sync import render_live_sync
 from utils.tol_parchi import (
     PARCHI_STOCK_LOCATION, STATUS_DRAFT, STATUS_POSTED,
     check_stock_for_day, day_parchis, day_summary, delete_parchi,
@@ -665,3 +666,7 @@ else:
         st.session_state.tp_page = "day"
         st.rerun()
     render_form()
+
+# Keep this screen in step with the other computer (see utils/live_sync).
+# Suspended while the entry form is open, so nothing typed is lost.
+render_live_sync(suspended=st.session_state.tp_page != "day")

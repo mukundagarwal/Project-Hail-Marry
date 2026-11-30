@@ -16,6 +16,7 @@ from utils.db import (
 from utils.styles import APP_CSS, BRAND_BAR_HTML
 from utils.formatters import h, fmt_inr
 from utils.auth import require_login, render_logout_button
+from utils.live_sync import render_live_sync
 
 LOCATIONS = list(STOCK_LOCATIONS)
 
@@ -1372,3 +1373,6 @@ elif st.session_state.stock_page == "category":
 
     finally:
         conn.close()
+
+# Keep this screen in step with the other computer (see utils/live_sync).
+render_live_sync()
