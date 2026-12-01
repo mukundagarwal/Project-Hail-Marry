@@ -68,12 +68,24 @@ def _goods_options() -> list:
     return out
 
 
+#: Entry fields emptied together when the form is reset.
+_FORM_FIELDS = ("tp_bags", "tp_bagrate", "tp_kg", "tp_rate",
+                "tp_majduri", "tp_note", "tp_customer")
+
+
 def _reset_form():
+    """
+    Empty the entry form.
+
+    The fields themselves are emptied at the top of the next run rather than
+    here, because this is called while those widgets are already on screen —
+    Streamlit refuses to let their state be written at that point, and a plain
+    pop looks right but is undone by Streamlit's own widget cache.
+    """
     st.session_state.tp_items = []
     st.session_state.tp_edit_id = None
-    for k in ("tp_bags", "tp_bagrate", "tp_kg", "tp_rate",
-              "tp_majduri", "tp_note", "tp_customer"):
-        st.session_state.pop(k, None)
+    st.session_state.pop("_tp_prev_goods", None)
+    st.session_state["_tp_clear_form"] = True
 
 
 # ══════════════════════════════════════════════════════════════
@@ -138,9 +150,14 @@ def render_day():
             f'<div style="font-family:\'Playfair Display\',serif;font-size:1.5rem;'
             f'color:#f0ebe0">{summary["count"]}</div></div>', unsafe_allow_html=True)
     with s2:
-        _pending = (f'<div style="color:#c9a84a">{summary["drafts"]} not yet posted '
-                    f'to Bills &amp; Stock</div>') if summary["drafts"] else \
-                   '<div style="color:#8dd87a">All posted</div>'
+        if summary["drafts"]:
+            _pending = (f'<div style="color:#c9a84a">{summary["drafts"]} not yet '
+                        f'posted to Bills &amp; Stock</div>')
+        elif summary["count"]:
+            _pending = '<div style="color:#8dd87a">All posted</div>'
+        else:
+            # A day with nothing on it has not been posted, it is simply empty.
+            _pending = ''
         st.markdown(
             f'<div style="background:#181610;border:1px solid #3a3528;border-radius:12px;'
             f'padding:0.8rem 1.1rem;display:flex;justify-content:space-between;'
@@ -430,9 +447,15 @@ def _load_for_edit(p: dict):
          "quantity_kg": i["quantity_kg"], "rate": i["rate"]}
         for i in p["items"]]
     st.session_state.tp_customer = p["customer_name"]
-    st.session_state.tp_majduri = str(p["majduri"] or "")
+    # :g so ₹1200 comes back as "1200" rather than "1200.0".
+    st.session_state.tp_majduri = f'{p["majduri"]:g}' if p["majduri"] else ""
     st.session_state.tp_note = p["notes"] or ""
     st.session_state.tp_broker_preset = p["broker_id"]
+    # Forget which good was last chosen, so the price fields are filled in
+    # again from this parchi's own lines. Without this the form opened with
+    # Price/Bag and Rate blank while the caption claimed they were filled in,
+    # and a line added on top of that went in at ₹0.
+    st.session_state.pop("_tp_prev_goods", None)
     st.session_state.tp_page = "edit"
 
 
@@ -519,6 +542,20 @@ def render_form():
     # A line sent back for editing pre-fills the fields with its own figures,
     # and must not be overwritten by the remembered-rate defaults below.
     _editing_line = st.session_state.pop("_tp_edit_line", None)
+
+    # Emptying a field has to happen up here, before the widget is built.
+    # Deleting the key afterwards looks right but Streamlit restores the old
+    # value from its own widget cache, which is why the bags and weight used
+    # to stay on screen after "Add line" — and a second press, or a stray
+    # double click, silently added the same weighing twice.
+    if st.session_state.pop("_tp_clear_form", False):
+        for _k in _FORM_FIELDS:
+            st.session_state[_k] = ""
+
+    if st.session_state.pop("_tp_clear_line", False):
+        st.session_state["tp_bags"] = ""
+        st.session_state["tp_kg"] = ""
+
     if _editing_line:
         if _editing_line["goods"] in goods_list:
             st.session_state["tp_goods"] = _editing_line["goods"]
@@ -530,12 +567,22 @@ def render_form():
 
     sel_goods = st.selectbox("Goods", goods_list, key="tp_goods")
 
-    # remembered rates for this good
-    conn = get_conn()
-    try:
-        remembered = last_rate_for_good(conn, sel_goods)
-    finally:
-        conn.close()
+    # Remembered rates for this good. A line for the same good already on this
+    # parchi wins over the last parchi from another day: a second line of the
+    # same goods almost always carries the price just agreed, and reading the
+    # older figure back would quietly overwrite it.
+    _same_good_today = next(
+        (it for it in reversed(st.session_state.tp_items)
+         if it["goods"] == sel_goods), None)
+    if _same_good_today:
+        remembered = {"bag_rate": _same_good_today["bag_rate"],
+                      "rate": _same_good_today["rate"]}
+    else:
+        conn = get_conn()
+        try:
+            remembered = last_rate_for_good(conn, sel_goods)
+        finally:
+            conn.close()
 
     if st.session_state.get("_tp_prev_goods") != sel_goods:
         st.session_state["_tp_prev_goods"] = sel_goods
@@ -557,7 +604,9 @@ def render_form():
         st.caption("Editing that line — change what you need and press "
                    "**Add line** to put it back.")
     elif remembered:
-        st.caption(f"Filled in from the last **{sel_goods}** parchi — "
+        _where = ("the line above on this parchi" if _same_good_today
+                  else f"the last **{sel_goods}** parchi")
+        st.caption(f"Filled in from {_where} — "
                    f"₹{remembered['bag_rate']:g}/bag and ₹{remembered['rate']:g}/kg. "
                    f"Change them if today differs.")
 
@@ -574,12 +623,18 @@ def render_form():
                 st.error("Values cannot be negative.")
             elif bags == 0 and kg == 0:
                 st.error("Enter bags or weight (or both).")
+            elif kg > 0 and rate == 0:
+                # Weight with no rate bills the goods at nothing. It has
+                # happened once already, on a parchi opened for editing while
+                # the rate field sat blank, so refuse it rather than let a
+                # ₹0 line reach a customer's bill.
+                st.error("This line has weight but no rate — it would bill "
+                         "the goods at ₹0. Fill in the rate per kg.")
             else:
                 st.session_state.tp_items.append(
                     {"goods": sel_goods, "bags": bags, "bag_rate": bagrate,
                      "quantity_kg": kg, "rate": rate})
-                for k in ("tp_bags", "tp_kg"):
-                    st.session_state.pop(k, None)
+                st.session_state["_tp_clear_line"] = True
                 st.rerun()
 
     # ── charges and total ──

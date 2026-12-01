@@ -449,3 +449,125 @@ def test_markers_do_not_change_the_money(db, broker):
     before = day_parchis(db, TODAY)[0]["totals"]
     set_parchi_flag(db, pid, "bill_made", True)
     assert day_parchis(db, TODAY)[0]["totals"] == before
+
+
+# ──────────────────────────────────────────────────────────────
+#  Schema seeding (set-based, after the cold-start fix)
+# ──────────────────────────────────────────────────────────────
+
+def test_seeding_covers_every_good_and_location(db):
+    """
+    The per-row seeding loops became single set-based statements to cut a
+    minute off a cold start. Every good must still end up with a level row
+    at every location, and every category with an unidentified-stock row.
+    """
+    from utils.db import STOCK_LOCATIONS
+
+    goods = db.execute("SELECT COUNT(*) AS n FROM stock_goods").fetchone()["n"]
+    cats = db.execute("SELECT COUNT(*) AS n FROM stock_categories").fetchone()["n"]
+    levels = db.execute("SELECT COUNT(*) AS n FROM stock_levels").fetchone()["n"]
+    unid = db.execute("SELECT COUNT(*) AS n FROM unidentified_stock").fetchone()["n"]
+
+    assert goods > 0 and cats > 0
+    assert levels == goods * len(STOCK_LOCATIONS)
+    assert unid == cats * len(STOCK_LOCATIONS)
+
+
+def test_seeding_is_idempotent(db):
+    """Running the seed twice must not double any row."""
+    from utils.db import ensure_schema
+
+    before = db.execute("SELECT COUNT(*) AS n FROM stock_levels").fetchone()["n"]
+    ensure_schema(conn=db)
+    after = db.execute("SELECT COUNT(*) AS n FROM stock_levels").fetchone()["n"]
+    assert after == before
+
+
+def test_seeding_reaches_a_good_added_later(db):
+    """
+    A good added through the Stock Register has no level rows of its own, so
+    the next startup has to give it one per location. This is why seeding
+    still runs on every start rather than being skipped with the DDL.
+    """
+    from utils.db import STOCK_LOCATIONS, ensure_schema
+
+    cid = db.execute(
+        "SELECT category_id FROM stock_categories LIMIT 1").fetchone()["category_id"]
+    db.execute("INSERT INTO stock_goods (category_id, good_name) VALUES (?, ?)",
+               (cid, "Test Nut Grade Z"))
+    db.commit()
+    gid = db.execute("SELECT good_id FROM stock_goods WHERE good_name = ?",
+                     ("Test Nut Grade Z",)).fetchone()["good_id"]
+    assert db.execute("SELECT COUNT(*) AS n FROM stock_levels WHERE good_id = ?",
+                      (gid,)).fetchone()["n"] == 0
+
+    ensure_schema(conn=db)
+
+    rows = db.execute(
+        "SELECT location FROM stock_levels WHERE good_id = ? ORDER BY location",
+        (gid,)).fetchall()
+    assert sorted(r["location"] for r in rows) == sorted(STOCK_LOCATIONS)
+
+
+# ──────────────────────────────────────────────────────────────
+#  Posted bills must reconcile
+# ──────────────────────────────────────────────────────────────
+
+def test_posted_bill_names_its_parchi_and_majduri(db, broker):
+    """
+    Majduri lands in the bill total but in none of the lines, so the bill has
+    to say so somewhere or it cannot be reconciled by whoever reads it.
+    """
+    from utils.tol_parchi import post_day, save_parchi
+
+    d = date(2026, 5, 4)
+    pid = save_parchi(db, d, broker, "Ramesh",
+                      [{"goods": "2nd Fadcha", "bags": 4, "bag_rate": 25,
+                        "quantity_kg": 200, "rate": 100}],
+                      majduri=750, notes="weighed at the shop")
+    db.commit()
+
+    post_day(db, d)
+    db.commit()
+
+    txn_id = db.execute("SELECT transaction_id FROM tol_parchi WHERE parchi_id = ?",
+                        (pid,)).fetchone()["transaction_id"]
+    row = db.execute(
+        "SELECT total_amount, notes FROM customer_transactions "
+        "WHERE transaction_id = ?", (txn_id,)).fetchone()
+
+    assert f"Tol Parchi #{pid}" in row["notes"]
+    assert "Majduri" in row["notes"] and "750" in row["notes"]
+    assert "weighed at the shop" in row["notes"]
+
+    lines = db.execute(
+        "SELECT COALESCE(SUM(line_total), 0) AS s FROM transaction_items "
+        "WHERE transaction_id = ?", (txn_id,)).fetchone()["s"]
+    # 4 × 25 + 200 × 100 = 20,100 of lines, plus 750 majduri.
+    assert round(lines, 2) == 20100.0
+    assert round(row["total_amount"], 2) == 20850.0
+    assert round(row["total_amount"] - lines, 2) == 750.0
+
+
+def test_posted_bill_without_majduri_has_no_stray_charge(db, broker):
+    """With no majduri the lines must add up to the total exactly."""
+    from utils.tol_parchi import post_day, save_parchi
+
+    d = date(2026, 5, 5)
+    pid = save_parchi(db, d, broker, "",
+                      [{"goods": "2nd Fadcha", "bags": 2, "bag_rate": 10,
+                        "quantity_kg": 50, "rate": 80}])
+    db.commit()
+    post_day(db, d)
+    db.commit()
+
+    txn_id = db.execute("SELECT transaction_id FROM tol_parchi WHERE parchi_id = ?",
+                        (pid,)).fetchone()["transaction_id"]
+    row = db.execute("SELECT total_amount, notes FROM customer_transactions "
+                     "WHERE transaction_id = ?", (txn_id,)).fetchone()
+    lines = db.execute(
+        "SELECT COALESCE(SUM(line_total), 0) AS s FROM transaction_items "
+        "WHERE transaction_id = ?", (txn_id,)).fetchone()["s"]
+
+    assert round(row["total_amount"], 2) == round(lines, 2) == 4020.0
+    assert "Majduri" not in row["notes"]

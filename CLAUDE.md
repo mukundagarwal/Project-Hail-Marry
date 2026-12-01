@@ -36,6 +36,16 @@ This is a Streamlit multi-page app for S P Spices — a spice trading business t
 
 **Shared utils** (`utils/`):
 - `db.py` — single source of truth for all DB access, schema, constants, and business rules. `get_conn()` opens a WAL-mode SQLite connection. `ensure_schema()` is idempotent and handles all migrations via `ALTER TABLE ... IF NOT EXISTS` column checks. All business constants (interest rate, firm names, goods catalogues) live here.
+
+  On PostgreSQL the DDL and one-time data repairs are skipped while a fingerprint
+  stored in `schema_meta` matches, because each statement is a separate round
+  trip to a database a couple of hundred milliseconds away and re-running the
+  lot cost 84 seconds on every cold start. The fingerprint is a hash of the
+  source of `ensure_schema` and `_sqlite_ddl`, so it updates itself — but **DDL
+  added anywhere else will not be noticed**. Keep schema changes inside those
+  two functions. Seeding runs on every start regardless, since a good added
+  through the Stock Register needs its `stock_levels` rows; it is set-based for
+  the same round-trip reason.
 - `calculator.py` — pure Python interest/settlement engine, no Streamlit imports. Uses the 30/360 day-count convention. `calculate_final_settlement()` accepts an optional `conn=` parameter to reuse an open connection.
 - `passbook_helpers.py` — pure Python helpers for passbook balance computation and customer allocation logic, extracted so tests can import them without triggering Streamlit side-effects.
 - `formatters.py` — pure Python display helpers (`fmt_inr` uses Indian lakh/crore grouping, `parse_slash_amount` accepts `/` as a decimal separator).

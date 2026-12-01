@@ -1045,13 +1045,28 @@ tfoot tr td{{font-weight:700;background:#e8e8e8;border-top:2px solid #333;font-s
                                        f'<td class="td-num">{it["quantity"]} Kg</td>'
                                        f'<td class="td-num">{fmt_inr(it["rate"])}/Kg{freight_cell}</td>'
                                        f'<td class="td-total">{fmt_inr(it["line_total"])}</td></tr>')
+                        # A bill posted from a Tol Parchi carries the day's
+                        # majduri in its total but not in any line, which left
+                        # the lines adding up to less than the total with
+                        # nothing on the bill to explain the difference. Show
+                        # it, so whoever reads the bill can reconcile it.
+                        _lines_sum = round(
+                            sum(float(r["line_total"] or 0)
+                                for _, r in df_items.iterrows()), 2)
+                        _extra = round(A - _lines_sum, 2)
+                        _extra_row = (
+                            f'<tr><td class="td-goods" colspan="5">'
+                            f'Majduri &amp; other charges</td>'
+                            f'<td class="td-total">{fmt_inr(_extra)}</td></tr>'
+                            if abs(_extra) >= 0.01 else "")
+
                         st.markdown(f'<table class="items-table"><thead><tr>'
                                     f'<th>Goods</th><th style="text-align:right">Bags</th>'
                                     f'<th style="text-align:right">Bag Rate</th>'
                                     f'<th style="text-align:right">Qty</th>'
                                     f'<th style="text-align:right">Rate/Kg</th>'
                                     f'<th style="text-align:right">Line Total</th>'
-                                    f'</tr></thead><tbody>{rows_i}</tbody></table>'
+                                    f'</tr></thead><tbody>{rows_i}{_extra_row}</tbody></table>'
                                     f'<div class="items-footer">Grand Total &nbsp; {fmt_inr(A)}</div>',
                                     unsafe_allow_html=True)
                     else:

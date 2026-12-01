@@ -787,6 +787,79 @@ def _sqlite_ddl(conn):
     conn.commit()
 
 
+def _sql_literal_union(values, column):
+    """
+    A one-column inline table of trusted constants, in syntax both dialects read.
+
+    Used to turn per-row seeding loops into a single statement. The values come
+    from module constants (locations, goods catalogues), never from anything a
+    person typed, and quotes are doubled regardless.
+    """
+    return " UNION ALL ".join(
+        "SELECT '{}' AS {}".format(str(v).replace("'", "''"), column)
+        for v in values)
+
+
+def _migration_fingerprint() -> str:
+    """
+    A short digest of this module's schema code.
+
+    Taken from the source itself rather than a hand-kept version number, so it
+    cannot go stale because someone changed the DDL and forgot to bump it.
+    """
+    import hashlib
+    import inspect
+    try:
+        src = inspect.getsource(ensure_schema) + inspect.getsource(_sqlite_ddl)
+    except (OSError, TypeError):
+        return ""               # no source to hash: always migrate
+    return hashlib.sha256(src.encode("utf-8")).hexdigest()[:32]
+
+
+def _migration_needed(conn, ph) -> tuple:
+    """
+    Whether the DDL and one-time repairs still have to run, and the stamp to
+    write afterwards.
+
+    Every statement in that block is its own round trip to a database a couple
+    of hundred milliseconds away, and there are some seventy of them, so
+    re-running the lot on each cold start cost the better part of a minute
+    before anyone could even reach the login box. They only ever need to run
+    when they change, so we stamp the fingerprint into the database and skip
+    them while it matches. An empty fingerprint means "cannot tell", and we
+    migrate.
+    """
+    stamp = _migration_fingerprint()
+    if not stamp:
+        return True, stamp
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS schema_meta (
+                meta_key   TEXT PRIMARY KEY,
+                meta_value TEXT NOT NULL
+            )
+        """)
+        conn.commit()
+        row = conn.execute(
+            f"SELECT meta_value FROM schema_meta WHERE meta_key = {ph}",
+            ("ddl_fingerprint",)).fetchone()
+    except Exception:
+        conn.rollback()
+        return True, stamp
+    return (row is None or row["meta_value"] != stamp), stamp
+
+
+def _stamp_migration(conn, ph, stamp) -> None:
+    """Record that the DDL at this fingerprint has been applied."""
+    if not stamp:
+        return
+    conn.execute(
+        f"DELETE FROM schema_meta WHERE meta_key = {ph}", ("ddl_fingerprint",))
+    conn.execute(
+        f"INSERT INTO schema_meta (meta_key, meta_value) VALUES ({ph}, {ph})",
+        ("ddl_fingerprint", stamp))
+
+
 def ensure_schema(conn=None):
     """
     Seeds reference/initial data on first startup.
@@ -818,8 +891,12 @@ def ensure_schema(conn=None):
         if _is_sqlite:
             _sqlite_ddl(conn)
 
+        # Tests build the schema from scratch each time, so they always migrate.
+        _migrate, _stamp = (True, "") if _is_sqlite \
+            else _migration_needed(conn, ph)
+
         # ── Tol Parchi tables (PostgreSQL) ──
-        if not _is_sqlite:
+        if _migrate and not _is_sqlite:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS tol_parchi (
                     parchi_id      SERIAL PRIMARY KEY,
@@ -863,7 +940,7 @@ def ensure_schema(conn=None):
                          "ON tol_parchi_items (parchi_id)")
 
         # ── Migration: batch columns on stock_levels (PostgreSQL) ──
-        if not _is_sqlite:
+        if _migrate and not _is_sqlite:
             for _msql in [
                 "ALTER TABLE stock_levels ADD COLUMN IF NOT EXISTS batch_label TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE stock_levels ADD COLUMN IF NOT EXISTS batch_notes TEXT",
@@ -1022,40 +1099,55 @@ def ensure_schema(conn=None):
             conn.commit()
 
         # ── Seed stock categories & goods ──────────────────────
+        # Seeding has to run on every startup, because a good added through the
+        # Stock Register needs its level rows the next time round. One statement
+        # per set rather than one per row: the row-at-a-time version made close
+        # to three hundred round trips here, which is nearly a minute of the
+        # user waiting on a link to a database in another country.
+        _loc_union = _sql_literal_union(_STOCK_LOCATIONS, "location")
+
         for cat_name, goods_list in _STOCK_SEEDS.items():
             conn.execute(
                 f"INSERT INTO stock_categories (category_name) VALUES ({ph}) "
                 f"ON CONFLICT DO NOTHING",
                 (cat_name,))
-            row = conn.execute(
-                f"SELECT category_id FROM stock_categories WHERE category_name={ph}",
-                (cat_name,)).fetchone()
-            if row:
-                cid = row["category_id"]
-                for g in goods_list:
-                    conn.execute(
-                        f"INSERT INTO stock_goods (category_id, good_name) "
-                        f"VALUES ({ph}, {ph}) ON CONFLICT DO NOTHING",
-                        (cid, g))
+            if goods_list:
+                conn.execute(f"""
+                    INSERT INTO stock_goods (category_id, good_name)
+                    SELECT c.category_id, g.good_name
+                    FROM stock_categories c
+                    CROSS JOIN ({_sql_literal_union(goods_list, "good_name")}) g
+                    WHERE c.category_name = {ph}
+                      AND NOT EXISTS (
+                          SELECT 1 FROM stock_goods s
+                          WHERE s.category_id = c.category_id
+                            AND s.good_name   = g.good_name)
+                """, (cat_name,))
 
         # ── Seed stock levels for every good × location ────────
-        goods = conn.execute("SELECT good_id FROM stock_goods").fetchall()
-        for r in goods:
-            gid = r["good_id"]
-            for loc in _STOCK_LOCATIONS:
-                conn.execute(
-                    f"INSERT INTO stock_levels (good_id, location, bags, quantity_kg) "
-                    f"VALUES ({ph}, {ph}, 0, 0) ON CONFLICT DO NOTHING",
-                    (gid, loc))
+        conn.execute(f"""
+            INSERT INTO stock_levels (good_id, location, bags, quantity_kg)
+            SELECT g.good_id, l.location, 0, 0
+            FROM stock_goods g
+            CROSS JOIN ({_loc_union}) l
+            WHERE NOT EXISTS (
+                SELECT 1 FROM stock_levels s
+                WHERE s.good_id  = g.good_id
+                  AND s.location = l.location)
+        """)
 
         # ── Seed unidentified_stock ────────────────────────────
-        for _cr in conn.execute("SELECT category_id FROM stock_categories").fetchall():
-            for _loc in _STOCK_LOCATIONS:
-                conn.execute(
-                    f"INSERT INTO unidentified_stock "
-                    f"(category_id, location, bags, quantity_kg) VALUES ({ph},{ph},0,0) "
-                    f"ON CONFLICT DO NOTHING",
-                    (_cr["category_id"], _loc))
+        conn.execute(f"""
+            INSERT INTO unidentified_stock
+                   (category_id, location, bags, quantity_kg)
+            SELECT c.category_id, l.location, 0, 0
+            FROM stock_categories c
+            CROSS JOIN ({_loc_union}) l
+            WHERE NOT EXISTS (
+                SELECT 1 FROM unidentified_stock u
+                WHERE u.category_id = c.category_id
+                  AND u.location    = l.location)
+        """)
 
         # ── Passbook opening balances ──────────────────────────
         for _firm in FIRMS:
@@ -1114,6 +1206,9 @@ def ensure_schema(conn=None):
             WHERE source_type = {ph}
               AND (cheque_status IS NOT NULL OR cheque_number IS NOT NULL)
         """, (SRC_OPENING,))
+
+        if _migrate and not _is_sqlite:
+            _stamp_migration(conn, ph, _stamp)
 
         conn.commit()
         if _own:

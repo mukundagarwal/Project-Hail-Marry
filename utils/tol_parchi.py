@@ -322,12 +322,22 @@ def post_day(conn, on_date) -> dict:
         customer = resolve_customer_name(p["customer_name"], p["broker_name"])
         goods_label = ", ".join(dict.fromkeys(i["goods"] for i in items))
 
+        # Say on the bill where it came from, and name the majduri. Majduri
+        # sits in the total but in none of the lines, so without this the
+        # bill's lines add up to less than its total and nothing on the bill
+        # explains the difference.
+        bill_note = f"Tol Parchi #{p['parchi_id']}"
+        if totals["majduri"]:
+            bill_note += f" · Majduri ₹{totals['majduri']:g}"
+        if p["notes"]:
+            bill_note += f" · {p['notes']}"
+
         bill_cols = ("broker_id, customer_name, date, type_of_goods, bags, quantity, "
                      "rate, total_amount, payment_status, bill_sent, "
-                     "interest_rate_pct, calc_status, brokerage_paid")
+                     "interest_rate_pct, calc_status, brokerage_paid, notes")
         bill_vals = (p["broker_id"], customer, str(on_date), goods_label,
                      totals["bags"], totals["kg"], 0, totals["total"],
-                     "Pending", 0, 0.0, "Pending", "Unpaid")
+                     "Pending", 0, 0.0, "Pending", "Unpaid", bill_note)
         marks = ", ".join([ph] * len(bill_vals))
 
         if is_sqlite:
