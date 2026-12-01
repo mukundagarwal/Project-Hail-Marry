@@ -8,6 +8,8 @@ Sign convention (from OUR perspective):
   Running balance  = cumsum(amount) ordered by date asc
 """
 
+import time
+
 import streamlit as st
 import psycopg2
 import pandas as pd
@@ -193,6 +195,15 @@ def _bill_popover(vendor_id: int, ledger_type: str, firm, conn):
             key=f"bfnt_{_k}")
 
         if st.button("💾 Save Bill", key=f"bfsv_{_k}", use_container_width=True):
+            # Guard against a double click, or Enter followed by a click,
+            # writing the same bill into the ledger twice. Customer Payments
+            # has guarded its saves this way for a while; the vendor ledger
+            # was left open to it.
+            if time.time() - st.session_state.get("_last_vbill_save_ts", 0) < 3.0:
+                st.warning("Please wait a moment before saving again.")
+                st.stop()
+            st.session_state["_last_vbill_save_ts"] = time.time()
+
             _bags_filled = bags_s.strip() != ""
             _kg_filled   = kg_s.strip() != ""
 
@@ -354,6 +365,13 @@ def _payment_popover(vendor_id: int, ledger_type: str, firm, conn):
                 placeholder="e.g. part payment, reference no., etc.",
                 key=f"pfnt_{_k}")
             if st.form_submit_button("💾 Save Payment", use_container_width=True):
+                # Pressing Enter in the amount field submits this form, so a
+                # click on Save afterwards used to pay the vendor twice.
+                if time.time() - st.session_state.get("_last_vpay_save_ts", 0) < 3.0:
+                    st.warning("Please wait a moment before saving again.")
+                    st.stop()
+                st.session_state["_last_vpay_save_ts"] = time.time()
+
                 if p_amt <= 0:
                     st.error("Amount must be > 0.")
                 else:

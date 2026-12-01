@@ -5,6 +5,8 @@ Navigation: st.session_state.pb_view in ("home", "firm", "cih") +
 """
 
 import math
+import time
+
 import streamlit as st
 import psycopg2
 import pandas as pd
@@ -378,6 +380,12 @@ elif st.session_state.pb_view == "firm":
             af_s1, af_s2, _ = st.columns([1, 1, 4])
             with af_s1:
                 if st.button("💾 Save", key="pb_af_save", use_container_width=True):
+                    # A double click used to write the same bank entry twice.
+                    if time.time() - st.session_state.get("_last_pb_add_ts", 0) < 3.0:
+                        st.warning("Please wait a moment before saving again.")
+                        st.stop()
+                    st.session_state["_last_pb_add_ts"] = time.time()
+
                     _det = a_details.strip() if a_details else ""
                     if not _det:
                         st.error("Details / customer name required.")
@@ -1213,6 +1221,13 @@ elif st.session_state.pb_view == "cash":
                     _cih_cancel = st.form_submit_button("✕ Cancel", use_container_width=True)
 
             if _cih_save:
+                # Same guard as the bank ledger: no duplicate cash entries
+                # from a double click or Enter-then-click.
+                if time.time() - st.session_state.get("_last_cih_add_ts", 0) < 3.0:
+                    st.warning("Please wait a moment before saving again.")
+                    st.stop()
+                st.session_state["_last_cih_add_ts"] = time.time()
+
                 _cdet = ca_details.strip()
                 if not _cdet:
                     st.error("Details required.")

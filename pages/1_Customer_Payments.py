@@ -365,7 +365,15 @@ elif st.session_state.page == "ledger":
             with st.popover("📋  Log New Bill", use_container_width=True):
                 # Deferred full-form reset — MUST be first, before any widget renders
                 if st.session_state.pop("_reset_item_form", False):
-                    st.session_state["inp_cust"] = ""
+                    # The customer name goes only when the whole bill is
+                    # finished or the cart is thrown away — both of those
+                    # clear bill_customer themselves, which is what tells us
+                    # apart from simply adding another goods line. Clearing it
+                    # on every added item wiped the name the moment a second
+                    # item went in, and the bill could then not be saved at
+                    # all: "Customer name required", with the field blank.
+                    if not st.session_state.bill_customer:
+                        st.session_state["inp_cust"] = ""
                     for _k in ["ibags", "iqty", "irate", "ibr", "ifreight"]:
                         st.session_state[_k] = ""
                     st.session_state.pop("icollect", None)  # reset to "Shop" default
