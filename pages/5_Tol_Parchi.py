@@ -93,6 +93,18 @@ def _reset_form():
 # ══════════════════════════════════════════════════════════════
 
 def render_day():
+    # A day chosen by the arrows or by "Today" is applied here, at the top of
+    # the run, because this is the only moment the two halves of the date can
+    # be brought into step. Once the picker below has been built its value
+    # cannot be written, and on every run after the first it ignores the
+    # `value=` it is given and reports its own stored date instead. A button
+    # that moved only tp_date was therefore undone a line later, when the
+    # picker handed back the day before and that looked like a fresh choice.
+    _goto = st.session_state.pop("_tp_goto", None)
+    if _goto is not None:
+        st.session_state.tp_date = _goto
+        st.session_state["tp_datepick"] = _goto
+
     d = st.session_state.tp_date
 
     if st.button("← Dashboard", key="tp_home"):
@@ -106,21 +118,21 @@ def render_day():
     with nav1:
         if st.button("‹", key="tp_prev", use_container_width=True,
                      help="Previous day"):
-            st.session_state.tp_date = d - timedelta(days=1)
+            st.session_state["_tp_goto"] = d - timedelta(days=1)
             st.rerun()
     with nav2:
         picked = st.date_input("Sheet for", value=d, key="tp_datepick",
                                format="DD/MM/YYYY", label_visibility="collapsed")
-        if picked != d:
+        if picked and picked != d:
             st.session_state.tp_date = picked
             st.rerun()
     with nav3:
         if st.button("›", key="tp_next", use_container_width=True, help="Next day"):
-            st.session_state.tp_date = d + timedelta(days=1)
+            st.session_state["_tp_goto"] = d + timedelta(days=1)
             st.rerun()
     with nav4:
         if st.button("Today", key="tp_today", use_container_width=True):
-            st.session_state.tp_date = date.today()
+            st.session_state["_tp_goto"] = date.today()
             st.rerun()
     with nav5:
         if st.button("➕ New Parchi", key="tp_new", use_container_width=True,
@@ -460,6 +472,15 @@ def _load_for_edit(p: dict):
 
 
 def render_form():
+    # Emptying the form happens here, at the very top, before a single widget
+    # of it exists. Streamlit refuses to let a widget's value be written once
+    # that widget is on the page, and deleting the key instead looks right but
+    # is undone by its own widget cache. The customer name is built only a few
+    # lines below, so anywhere later than this throws.
+    if st.session_state.pop("_tp_clear_form", False):
+        for _k in _FORM_FIELDS:
+            st.session_state[_k] = ""
+
     editing = st.session_state.tp_edit_id is not None
     d = st.session_state.tp_date
 
@@ -543,15 +564,11 @@ def render_form():
     # and must not be overwritten by the remembered-rate defaults below.
     _editing_line = st.session_state.pop("_tp_edit_line", None)
 
-    # Emptying a field has to happen up here, before the widget is built.
-    # Deleting the key afterwards looks right but Streamlit restores the old
-    # value from its own widget cache, which is why the bags and weight used
-    # to stay on screen after "Add line" — and a second press, or a stray
-    # double click, silently added the same weighing twice.
-    if st.session_state.pop("_tp_clear_form", False):
-        for _k in _FORM_FIELDS:
-            st.session_state[_k] = ""
-
+    # Emptying a field has to happen before that field is built. Deleting the
+    # key afterwards looks right but Streamlit restores the old value from its
+    # own widget cache, which is why the bags and weight used to stay on
+    # screen after "Add line" — and a second press, or a stray double click,
+    # silently added the same weighing twice.
     if st.session_state.pop("_tp_clear_line", False):
         st.session_state["tp_bags"] = ""
         st.session_state["tp_kg"] = ""

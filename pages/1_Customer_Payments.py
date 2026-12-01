@@ -191,16 +191,10 @@ if st.session_state.page == "customer":
     _today_str = date.today().isoformat()
     _hs = get_cached_home_stats(_today_str)
     n_b  = int(_hs.get("n_b", 0))
-    n_t  = int(_hs.get("n_t", 0))
-    rev  = float(_hs.get("rev", 0))
     pend = float(_hs.get("pend", 0))
     st.markdown(f'<div class="stat-row">'
                 f'<div class="stat-pill"><span class="sp-label">Brokers</span>'
                 f'<span class="sp-value">{int(n_b)}</span><span class="sp-sub">in directory</span></div>'
-                f'<div class="stat-pill"><span class="sp-label">Transactions</span>'
-                f'<span class="sp-value">{int(n_t)}</span></div>'
-                f'<div class="stat-pill"><span class="sp-label">Total Revenue</span>'
-                f'<span class="sp-value">{fmt_inr(rev)}</span></div>'
                 f'<div class="stat-pill"><span class="sp-label">Pending Dues</span>'
                 f'<span class="sp-value" style="color:#d4864a">{fmt_inr(pend)}</span></div></div>',
                 unsafe_allow_html=True)
@@ -476,6 +470,16 @@ elif st.session_state.page == "ledger":
 
                 # ── Item form submit handler (OUTSIDE the with st.form block) ──
                 if add_more or add_done:
+                    # Finishing with the item fields left empty means "that is
+                    # all of them", not a mistake. Someone who pressed "Add"
+                    # for their last line is looking at a blank form, and
+                    # without this they could not reach "Save Bill" at all
+                    # without inventing a spurious extra item.
+                    if (add_done and st.session_state.bill_items
+                            and not (ibags_s.strip() or iqty_s.strip()
+                                     or irate_s.strip())):
+                        st.session_state.bill_adding_more = False
+                        st.rerun()
                     try:
                         # Use widget local variables directly — these hold submitted values
                         # Fall back to "0" for optional fields (freight, bag rate)
