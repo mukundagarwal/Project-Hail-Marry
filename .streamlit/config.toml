@@ -5,3 +5,18 @@ enableXsrfProtection = true
 
 [browser]
 gatherUsageStats = false
+
+# Pin the diary to its own dark palette.
+#
+# Without this, Streamlit picks light or dark from whatever the person's own
+# computer or phone is set to. The app's CSS paints the pages it draws itself,
+# but Streamlit's own furniture — the sidebar, text boxes, buttons, dropdown
+# and calendar popovers — follows the base theme, so on a machine set to light
+# mode those came out white on white and the buttons looked blank. The figures
+# are the same ones utils/styles.py paints with, so the two agree.
+[theme]
+base = "dark"
+primaryColor = "#e8c97e"
+backgroundColor = "#0f0e0c"
+secondaryBackgroundColor = "#181610"
+textColor = "#f0ebe0"
