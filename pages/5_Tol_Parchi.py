@@ -251,6 +251,16 @@ def _render_parchi(p: dict):
                 f'color:#e8c97e">{fmt_inr(t["total"])}</div></div></div>',
                 unsafe_allow_html=True)
 
+        # The note, if one was written. It was being saved all along but drawn
+        # nowhere, so there was no way to tell it had been kept.
+        if (p["notes"] or "").strip():
+            st.markdown(
+                f'<div style="margin:0.1rem 0 0.5rem;padding:0.5rem 0.8rem;'
+                f'background:#15130e;border-left:2px solid #3a3528;'
+                f'border-radius:0 7px 7px 0;font-size:0.8rem;color:#b8ae99">'
+                f'<span style="color:#6b6454">Note · </span>'
+                f'{h(p["notes"].strip())}</div>', unsafe_allow_html=True)
+
         f1, f2, _fsp = st.columns([1.4, 1.6, 4])
         with f1:
             _bill_on = bool(p["bill_made"])
@@ -395,6 +405,15 @@ def _print_html(p: dict) -> str:
         f'<td class="r">{fmt_inr(i["rate"])}</td>'
         f'<td class="r b">{fmt_inr(i["line_total"])}</td></tr>'
         for i in p["items"])
+
+    # Whatever was written on the slip belongs on the printed copy too.
+    _note = (p["notes"] or "").strip()
+    _note_block = (
+        f'<div style="margin-top:14px;padding-top:10px;border-top:1px solid #ddd;'
+        f'font-size:12px;color:#333"><span style="font-size:10px;color:#777;'
+        f'text-transform:uppercase;letter-spacing:0.06em">Note</span><br>'
+        f'{h(_note)}</div>') if _note else ""
+
     return f"""
 <div style="background:#fff;color:#1a1a1a;border-radius:6px;padding:26px 30px;
             margin-top:10px;font-family:system-ui,sans-serif">
@@ -444,6 +463,7 @@ def _print_html(p: dict) -> str:
           <span style="font-size:21px;font-weight:700">{fmt_inr(t["total"])}</span></div>
       </div>
     </div>
+    {_note_block}
   </div>
 </div>"""
 
@@ -453,6 +473,15 @@ def _print_html(p: dict) -> str:
 # ══════════════════════════════════════════════════════════════
 
 def _load_for_edit(p: dict):
+    # Drop any pending "empty the form" order before loading this parchi.
+    # _reset_form only asks for the clear; it happens the next time the form
+    # is drawn. Saving or cancelling a parchi leaves that order outstanding
+    # while the day sheet is up, so without this the clear fired on the way
+    # into the editor and wiped the customer name, majduri and note that were
+    # just read out of the database — and saving from there wrote the blanks
+    # back over the stored note.
+    st.session_state.pop("_tp_clear_form", None)
+
     st.session_state.tp_edit_id = p["parchi_id"]
     st.session_state.tp_items = [
         {"goods": i["goods"], "bags": i["bags"], "bag_rate": i["bag_rate"],
@@ -463,6 +492,11 @@ def _load_for_edit(p: dict):
     st.session_state.tp_majduri = f'{p["majduri"]:g}' if p["majduri"] else ""
     st.session_state.tp_note = p["notes"] or ""
     st.session_state.tp_broker_preset = p["broker_id"]
+    # Name the broker in the picker's own state as well. The picker has a key,
+    # so Streamlit ignores the index it is handed on every run after the
+    # first: an edit opened showing whichever broker was chosen last, not this
+    # parchi's, and saving from there moved the parchi to that broker.
+    st.session_state["tp_broker"] = p["broker_name"]
     # Forget which good was last chosen, so the price fields are filled in
     # again from this parchi's own lines. Without this the form opened with
     # Price/Bag and Rate blank while the caption claimed they were filled in,
@@ -498,6 +532,12 @@ def render_form():
         return
 
     names = [b["broker_name"] for b in brokers]
+
+    # A remembered broker who has since been removed from the directory would
+    # make the picker raise, so let it fall back to the index below.
+    if st.session_state.get("tp_broker") not in names:
+        st.session_state.pop("tp_broker", None)
+
     preset = st.session_state.pop("tp_broker_preset", None)
     idx = 0
     if preset is not None:

@@ -571,3 +571,72 @@ def test_posted_bill_without_majduri_has_no_stray_charge(db, broker):
 
     assert round(row["total_amount"], 2) == round(lines, 2) == 4020.0
     assert "Majduri" not in row["notes"]
+
+
+# ──────────────────────────────────────────────────────────────
+#  Notes survive the round trip
+# ──────────────────────────────────────────────────────────────
+
+def test_note_is_saved_and_read_back(db, broker):
+    """A note written on a parchi has to come back off the database."""
+    from utils.tol_parchi import day_parchis, save_parchi
+
+    d = date(2026, 6, 1)
+    pid = save_parchi(db, d, broker, "Ramesh",
+                      [{"goods": "2nd Fadcha", "bags": 2, "bag_rate": 10,
+                        "quantity_kg": 100, "rate": 50}],
+                      majduri=0, notes="Ajay Golden")
+    db.commit()
+
+    row = db.execute("SELECT notes FROM tol_parchi WHERE parchi_id = ?",
+                     (pid,)).fetchone()
+    assert row["notes"] == "Ajay Golden"
+
+    on_sheet = [p for p in day_parchis(db, d) if p["parchi_id"] == pid]
+    assert on_sheet and on_sheet[0]["notes"] == "Ajay Golden"
+
+
+def test_editing_without_a_note_does_not_wipe_one(db, broker):
+    """
+    Re-saving a parchi keeps whatever note was passed in. The day sheet reads
+    the note back into the form before an edit, so an edit that leaves it
+    alone must not blank it.
+    """
+    from utils.tol_parchi import day_parchis, save_parchi, update_parchi
+
+    d = date(2026, 6, 2)
+    items = [{"goods": "2nd Fadcha", "bags": 1, "bag_rate": 5,
+              "quantity_kg": 40, "rate": 60}]
+    pid = save_parchi(db, d, broker, "", items, majduri=0, notes="weighed late")
+    db.commit()
+
+    loaded = [p for p in day_parchis(db, d) if p["parchi_id"] == pid][0]
+    # What the editor does: hand back the note it was given.
+    update_parchi(db, pid, broker, loaded["customer_name"], items,
+                  majduri=0, notes=loaded["notes"])
+    db.commit()
+
+    row = db.execute("SELECT notes FROM tol_parchi WHERE parchi_id = ?",
+                     (pid,)).fetchone()
+    assert row["notes"] == "weighed late"
+
+
+def test_posted_bill_carries_the_parchi_note(db, broker):
+    """The note follows the parchi onto the customer bill when the day posts."""
+    from utils.tol_parchi import post_day, save_parchi
+
+    d = date(2026, 6, 3)
+    pid = save_parchi(db, d, broker, "Ramesh",
+                      [{"goods": "2nd Fadcha", "bags": 1, "bag_rate": 5,
+                        "quantity_kg": 10, "rate": 20}],
+                      majduri=0, notes="cash on delivery")
+    db.commit()
+    post_day(db, d)
+    db.commit()
+
+    txn_id = db.execute("SELECT transaction_id FROM tol_parchi WHERE parchi_id = ?",
+                        (pid,)).fetchone()["transaction_id"]
+    notes = db.execute("SELECT notes FROM customer_transactions "
+                       "WHERE transaction_id = ?", (txn_id,)).fetchone()["notes"]
+    assert "cash on delivery" in notes
+    assert f"Tol Parchi #{pid}" in notes
