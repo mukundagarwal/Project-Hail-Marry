@@ -15,8 +15,8 @@ from utils.db import (
     get_conn, get_all_brokers_cached, get_merged_goods_cached,
     invalidate_customer_cache, _ensure_schema_once)
 from utils.styles import APP_CSS, BRAND_BAR_HTML, logo_img
-from utils.formatters import (fmt_inr, fmt_date, fmt_date_words,
-                              fmt_month_words, h, parse_slash_amount)
+from utils.formatters import (fmt_inr, fmt_date, fmt_date_words, h,
+                              parse_slash_amount)
 from utils.auth import require_login, render_logout_button
 from utils.live_sync import render_live_sync
 from utils.tol_parchi import (
@@ -122,12 +122,6 @@ def render_day():
             st.session_state["_tp_goto"] = d - timedelta(days=1)
             st.rerun()
     with nav2:
-        # The browser draws the picker itself and puts no month heading on
-        # it, so the month is named here instead, right above the field.
-        st.markdown(
-            f'<div style="font-size:0.72rem;color:#e8c97e;letter-spacing:0.08em;'
-            f'text-transform:uppercase;text-align:center;margin-bottom:2px">'
-            f'{fmt_month_words(d)}</div>', unsafe_allow_html=True)
         picked = st.date_input("Sheet for", value=d, key="tp_datepick",
                                format="DD/MM/YYYY", label_visibility="collapsed")
         if picked and picked != d:

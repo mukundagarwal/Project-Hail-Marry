@@ -40,6 +40,18 @@ html,body,[data-testid="stAppViewContainer"]{background:#0f0e0c!important;color:
 [data-testid="stTextInput"] input:focus{border-color:#e8c97e!important;box-shadow:0 0 0 2px rgba(232,201,126,0.12)!important}
 [data-testid="stTextInput"] label{color:#5a5448!important;font-size:0.78rem!important}
 [data-testid="stDateInput"] input{background:#0f0e0c!important;border-color:#2a2820!important;color:#f0ebe0!important;border-radius:8px!important}
+/* The date picker's own header. Streamlit builds a complete one - the month
+   and year as pickers, with an arrow either side - and then hides it,
+   leaving a blank strip above the weekday row and no way to tell which month
+   is on screen. Show it again. */
+[data-testid="stDateInputCalendar"] header,
+[data-testid="stDateInputCalendar"] header *{visibility:visible!important}
+[data-testid="stDateInputCalendar"] header{padding:0 0 0.4rem}
+/* The month and year pickers already name both, so the heading sitting
+   beside them is a duplicate kept for screen readers. Leave that hidden. */
+[data-testid="stDateInputCalendar"] header .react-aria-Heading{visibility:hidden!important}
+[data-testid="stDateInputCalendar"] header button{color:#e8c97e!important}
+[data-testid="stDateInputCalendar"] header button:hover{color:#f0ebe0!important}
 .stButton>button{background:#1e1c14!important;color:#c8bfa8!important;border:1px solid #2a2820!important;border-radius:9px!important;font-family:'DM Sans',sans-serif!important;font-weight:500!important;font-size:0.85rem!important;transition:all 0.15s!important;padding:0.45rem 1.1rem!important}
 .stButton>button:hover{background:#e8c97e!important;color:#0f0e0c!important;border-color:#e8c97e!important}
 .back-btn>button{background:transparent!important;color:#6b6454!important;border:none!important;padding:0!important;font-size:0.8rem!important}

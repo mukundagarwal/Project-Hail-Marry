@@ -35,10 +35,15 @@ st.markdown('<div class="page-sub">Select a module to continue</div>', unsafe_al
 st.markdown("""
 <style>
 [data-testid="stColumn"]:has(.nav-card){position:relative}
+/* The overlay button is out of the layout flow, so it no longer props the
+   rows apart the way the old "Open" button did. Put that breathing space
+   back on the card itself. */
+[data-testid="stColumn"]:has(.nav-card){padding-bottom:1.1rem}
+[data-testid="stColumn"]:has(.nav-card) .nav-card{height:100%}
 /* Streamlit wraps each element in its own positioned container, so the
    button has to be lifted from that container outwards, not from itself. */
 [data-testid="stColumn"]:has(.nav-card) [data-testid="stElementContainer"]:has(.stButton){
-    position:absolute!important;inset:0;margin:0!important;z-index:3}
+    position:absolute!important;top:0;left:0;right:0;bottom:1.1rem;margin:0!important;z-index:3}
 [data-testid="stColumn"]:has(.nav-card) [data-testid="stElementContainer"]:has(.stButton) .stButton{
     position:static;height:100%;margin:0}
 [data-testid="stColumn"]:has(.nav-card) .stButton>button{

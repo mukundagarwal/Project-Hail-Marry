@@ -201,7 +201,8 @@ if st.session_state.pb_view == "home":
         f'<span>{stats_cih["entry_count"]} entries</span>'
         f'<span>Last: {cih_last_str}</span>'
         f'</div></div>', unsafe_allow_html=True)
-    if st.button("Open Cash Register →", key="pb_open_cash", use_container_width=False):
+    # Full width, to match its card and the two firm buttons above it.
+    if st.button("Open Cash Register →", key="pb_open_cash", use_container_width=True):
         st.session_state["pb_view"]              = "cash"
         st.session_state["pb_show_cih_add_form"] = False
         st.session_state["pb_show_cih_ob_form"]  = False

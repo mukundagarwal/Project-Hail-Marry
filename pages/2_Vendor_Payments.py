@@ -1005,7 +1005,10 @@ if st.session_state.vp_page == "home":
                         bal   = round(float(bal_map.get(vid, 0.0)), 2)
                         bc    = bal_color(bal)
 
-                        vc1, vc2 = st.columns([5, 1])
+                        # Small gap, so the bin stays beside its own
+                        # vendor rather than drifting into the space
+                        # between the two columns.
+                        vc1, vc2 = st.columns([7, 1], gap="small")
                         with vc1:
                             st.markdown(
                                 f'<div style="background:#181610;border:1px solid #2a2820;'
