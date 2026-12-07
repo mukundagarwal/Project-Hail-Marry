@@ -28,6 +28,37 @@ def fmt_date(d) -> str:
     return d.strftime("%d/%m/%Y")
 
 
+def fmt_date_words(d) -> str:
+    """
+    Format a date-like value as 'Monday, 7 December 2026'.
+
+    The browser draws the date picker itself and gives it no month heading,
+    so the month has to be legible somewhere the app does control. Spelling
+    it out also removes the day/month ambiguity of an all-numbers date.
+    """
+    if d is None:
+        return "–"
+    if isinstance(d, str):
+        try:
+            d = datetime.strptime(d, "%Y-%m-%d").date()
+        except Exception:
+            return str(d)
+    # %-d is not portable to Windows, so strip the leading zero by hand.
+    return f'{d.strftime("%A")}, {d.day} {d.strftime("%B %Y")}'
+
+
+def fmt_month_words(d) -> str:
+    """Format a date-like value as 'December 2026'."""
+    if d is None:
+        return "–"
+    if isinstance(d, str):
+        try:
+            d = datetime.strptime(d, "%Y-%m-%d").date()
+        except Exception:
+            return str(d)
+    return d.strftime("%B %Y")
+
+
 def parse_slash_amount(raw: str) -> float:
     """Accept '1234', '12.50', or '12/50' (slash as decimal separator)."""
     if raw is None or str(raw).strip() == "":

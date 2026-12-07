@@ -80,3 +80,34 @@ def test_h_escapes_quote():
 def test_h_safe_string_unchanged():
     result = h("Ramesh Kumar")
     assert result == "Ramesh Kumar"
+
+
+# ──────────────────────────────────────────────────────────────
+#  Dates in words
+# ──────────────────────────────────────────────────────────────
+
+def test_fmt_date_words_spells_the_month():
+    """
+    The browser draws the date picker and gives it no month heading, so the
+    month has to be spelled out where the app does the drawing.
+    """
+    from datetime import date
+
+    from utils.formatters import fmt_date_words
+
+    assert fmt_date_words(date(2026, 12, 7)) == "Monday, 7 December 2026"
+    # No leading zero on the day — %-d is not portable to Windows.
+    assert fmt_date_words(date(2026, 1, 5)) == "Monday, 5 January 2026"
+    assert fmt_date_words("2026-02-28") == "Saturday, 28 February 2026"
+    assert fmt_date_words(None) == "–"
+    assert fmt_date_words("not a date") == "not a date"
+
+
+def test_fmt_month_words():
+    from datetime import date
+
+    from utils.formatters import fmt_month_words
+
+    assert fmt_month_words(date(2026, 12, 7)) == "December 2026"
+    assert fmt_month_words("2026-01-31") == "January 2026"
+    assert fmt_month_words(None) == "–"
